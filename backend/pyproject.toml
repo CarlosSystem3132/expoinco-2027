@@ -1,0 +1,35 @@
+[project]
+name = "expoinco-api"
+version = "0.1.0"
+description = "API de la Plataforma Comercial EXPOINCO · EMC El Alto 2027"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "SIM", "RUF"]
+ignore = ["B008"]  # Depends() en argumentos por defecto es el patrón de FastAPI
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+no_implicit_optional = true
+plugins_strict = true
+exclude = ["migrations/versions"]
+
+[[tool.mypy.overrides]]
+module = ["weasyprint.*", "segno.*", "phonenumbers.*", "boto3.*", "openpyxl.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]

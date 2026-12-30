@@ -23,7 +23,7 @@ Se desarrolla en Astro, dentro del proyecto web existente. Gestiona la página (
 |---|---|
 | 13 | Plano en vivo con Disponible, Reservado y Vendido |
 | 14 | Reserva sin máximo de stands, por stand o por paquete; el bloqueo no vence |
-| 15 | Botón de WhatsApp con formulario y asignación de ejecutivo |
+| 15 | Botón de WhatsApp con formulario y asignación equitativa: devuelve el enlace `wa.me` del ejecutivo asignado. Sin números fijos ni API de WhatsApp. Si el navegador bloquea la apertura de WhatsApp, se ofrece el botón «Abrir WhatsApp» |
 | 16 | Chat de preguntas frecuentes, sin IA |
 | 17 | Contenido y promociones leídos de la API |
 

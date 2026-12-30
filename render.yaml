@@ -1,0 +1,51 @@
+# Despliegue de la API EXPOINCO en Render (docs/06, docs/13).
+# El plan gratuito suspende el servicio a los 15 minutos y no incluye cron:
+# las tareas de /v1/internal/* las llama un programador externo con secreto.
+services:
+  - type: web
+    name: expoinco-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    healthCheckPath: /health
+    envVars:
+      - key: ENTORNO
+        value: produccion
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: SECRETO_TAREAS
+        sync: false
+      - key: CLAVE_MAESTRA_IA
+        sync: false
+      - key: CORS_ORIGENES
+        sync: false
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: TURNSTILE_ACTIVO
+        value: "true"
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: RELAY_URL
+        sync: false
+      - key: RELAY_SECRETO
+        sync: false
+      - key: ZONA_HORARIA
+        value: America/La_Paz
+      # Observabilidad opcional. Sin datos personales (RNF-05). Vacío = desactivada.
+      - key: SENTRY_DSN
+        sync: false
+      # La cuenta Admin inicial se crea una vez y obliga a cambiar la contraseña.
+      - key: ADMIN_CORREO
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_WHATSAPP
+        sync: false

@@ -40,7 +40,7 @@ Menú: Inicio · Empresas · Plano e inventario · Paquetes · Reservas y ventas
 **Reportes.** Ocupación, ventas y cobros, embudo, desempeño; exportar. **Auditoría.** Fecha, usuario, acción, entidad, detalle; filtros, exportar; solo lectura.
 
 ## 2. Sitio web
-La página existente no se reconstruye; se conecta a `/v1/public`. El botón flotante, el plano y los paquetes usan el formulario con asignación equitativa y abren el `wa.me` del ejecutivo asignado (sin números fijos). Sin lista de espera para stands reservados. Precios y textos se administran desde el panel.
+La página existente no se reconstruye; se conecta a `/v1/public`. El botón flotante, el plano y los paquetes usan el formulario con asignación equitativa y abren el `wa.me` del ejecutivo asignado (sin números fijos ni API de WhatsApp). La empresa abre WhatsApp en el navegador y queda redirigida al número de su ejecutivo; si el navegador bloquea la apertura, se muestra el botón «Abrir WhatsApp» con el mismo enlace. Sin lista de espera para stands reservados. Precios y textos se administran desde el panel. En la sección comercial solo se muestran los paquetes Oro, Platino y Diamante; el paquete Básico no se anuncia porque todo stand lo incluye por defecto, y al seleccionar un stand en el plano se muestra con el Básico por defecto y la opción de elegir Oro (también de un solo stand).
 Selección por stand o por paquete, total calculado y botones «Continuar reserva», «Confirmar reserva» y «Cancelar».
 Plano y ventana del stand (área, precio, beneficios, paquetes) · solicitud (empresa*, contacto, correo*, rubro*, país*, WhatsApp*) · resultado (código, ejecutivo, constancia, botón WhatsApp) · formulario flotante de WhatsApp (empresa, contacto, correo, rubro, país, WhatsApp, consulta) · chat.
 

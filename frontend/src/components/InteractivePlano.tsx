@@ -10,16 +10,18 @@ interface StandItem {
   reserved: boolean;
 }
 
+// Los 52 stands están Disponibles (acta de decisiones D1, 2026-12-30). Los 6 que antes aparecían
+// como reservados eran datos de prueba. El estado real vivirá en la API (RF-13, fase W4).
 const STANDS: StandItem[] = [
   { id: 1, sector: 'Lateral Este · Sector Norte (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 2, sector: 'Lateral Este · Sector Norte (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
-  { id: 3, sector: 'Lateral Este · Sector Norte (Fila 3)', size: 9, dim: '3 × 3 m', reserved: true },
+  { id: 3, sector: 'Lateral Este · Sector Norte (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 4, sector: 'Acceso Norte · Zona Preferencial', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 5, sector: 'Acceso Norte · Zona Preferencial', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 6, sector: 'Lateral Oeste · Sector Norte (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 7, sector: 'Lateral Oeste · Sector Norte (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 8, sector: 'Lateral Oeste · Sector Norte (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
-  { id: 9, sector: 'Lateral Oeste · Sector Sur (Fila 1)', size: 9, dim: '3 × 3 m', reserved: true },
+  { id: 9, sector: 'Lateral Oeste · Sector Sur (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 10, sector: 'Lateral Oeste · Sector Sur (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 11, sector: 'Lateral Oeste · Sector Sur (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 12, sector: 'Acceso Sur Principal · Ala Oeste', size: 9, dim: '3 × 3 m', reserved: false },
@@ -35,7 +37,7 @@ const STANDS: StandItem[] = [
   { id: 22, sector: 'Pabellón Central Norte · Col. Este (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 23, sector: 'Pabellón Central Norte · Col. Este (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 24, sector: 'Pabellón Central Norte · Col. Este (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
-  { id: 25, sector: 'Pabellón Central Norte · Col. Este (Fila 4)', size: 9, dim: '3 × 3 m', reserved: true },
+  { id: 25, sector: 'Pabellón Central Norte · Col. Este (Fila 4)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 26, sector: 'Pabellón Central Sur · Columna 2 (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 27, sector: 'Pabellón Central Sur · Columna 2 (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 28, sector: 'Pabellón Central Sur · Columna 2 (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
@@ -43,7 +45,7 @@ const STANDS: StandItem[] = [
   { id: 30, sector: 'Pabellón Central Sur · Columna 2 (Fila 5)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 31, sector: 'Pabellón Central Norte · Columna 2 (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 32, sector: 'Pabellón Central Norte · Columna 2 (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
-  { id: 33, sector: 'Pabellón Central Norte · Columna 2 (Fila 3)', size: 9, dim: '3 × 3 m', reserved: true },
+  { id: 33, sector: 'Pabellón Central Norte · Columna 2 (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 34, sector: 'Pabellón Central Norte · Columna 2 (Fila 4)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 35, sector: 'Pabellón Central Sur · Columna 3 (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 36, sector: 'Pabellón Central Sur · Columna 3 (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
@@ -51,7 +53,7 @@ const STANDS: StandItem[] = [
   { id: 38, sector: 'Pabellón Central Sur · Columna 3 (Fila 4)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 39, sector: 'Pabellón Central Sur · Columna 3 (Fila 5)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 40, sector: 'Pabellón Central Norte · Columna 3 (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
-  { id: 41, sector: 'Pabellón Central Norte · Columna 3 (Fila 2)', size: 9, dim: '3 × 3 m', reserved: true },
+  { id: 41, sector: 'Pabellón Central Norte · Columna 3 (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 42, sector: 'Pabellón Central Norte · Columna 3 (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 43, sector: 'Pabellón Central Norte · Columna 3 (Fila 4)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 44, sector: 'Pabellón Central Sur · Col. Oeste (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
@@ -60,7 +62,7 @@ const STANDS: StandItem[] = [
   { id: 47, sector: 'Pabellón Central Sur · Col. Oeste (Fila 4)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 48, sector: 'Pabellón Central Sur · Col. Oeste (Fila 5)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 49, sector: 'Pabellón Central Norte · Col. Oeste (Fila 1)', size: 9, dim: '3 × 3 m', reserved: false },
-  { id: 50, sector: 'Pabellón Central Norte · Col. Oeste (Fila 2)', size: 9, dim: '3 × 3 m', reserved: true },
+  { id: 50, sector: 'Pabellón Central Norte · Col. Oeste (Fila 2)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 51, sector: 'Pabellón Central Norte · Col. Oeste (Fila 3)', size: 9, dim: '3 × 3 m', reserved: false },
   { id: 52, sector: 'Pabellón Central Norte · Col. Oeste (Fila 4)', size: 9, dim: '3 × 3 m', reserved: false },
 ];
@@ -122,6 +124,30 @@ const STAND_COORDS: Record<number, { x: number; y: number; tx: number; ty: numbe
 
 const PRICE_PER_M2 = 98; // $us por m² (misma tarifa que Hero y Packages)
 
+// Paquetes aplicables a un solo stand, conforme a docs/07-reglas-negocio.md («Stands y
+// paquetes») y docs/11-decisiones.md §6.1 y §7.1. El Básico es el paquete por defecto de todo
+// stand; Oro también es de 1 stand, por eso puede elegirse en lugar del Básico. El precio de
+// un paquete superior reemplaza el de sus stands (no se suma). El Admin edita estos valores
+// desde el panel (RF-05); en la fase W4 llegarán de GET /v1/public/paquetes.
+type PaqueteStand = 'basico' | 'oro';
+
+const PAQUETES_STAND: Record<
+  PaqueteStand,
+  { nombre: string; precioFijo: number | null; beneficios: string }
+> = {
+  basico: {
+    nombre: 'Básico',
+    precioFijo: null, // 98 $us por m² · 882 $us el stand de 9 m²
+    beneficios: 'Panelería, energía eléctrica, limpieza, seguridad y cenefa',
+  },
+  oro: {
+    nombre: 'Oro',
+    precioFijo: 1800, // precio fijo del paquete; reemplaza al precio del stand
+    beneficios:
+      'Marca en volantes, afiches, página web oficial y redes sociales del evento',
+  },
+};
+
 // Número al que llegan las solicitudes de reserva de stands.
 // OJO: el resto del sitio usa 59168166068; confirma que este sea el número correcto.
 const RESERVATIONS_WA = '59178873090';
@@ -131,12 +157,16 @@ const AVAILABLE_COUNT = STANDS.length - RESERVED_COUNT;
 
 export default function InteractivePlano() {
   const [selectedId, setSelectedId] = useState<number>(1);
+  const [paquete, setPaquete] = useState<PaqueteStand>('basico');
   const [filter, setFilter] = useState<'all' | 'disponibles' | 'reservados'>('all');
   const [tooltip, setTooltip] = useState({ show: false, x: 0, y: 0, text: '' });
   const containerRef = useRef<HTMLDivElement>(null);
 
   const currentStand = STANDS.find((s) => s.id === selectedId) || STANDS[0];
-  const estimatedPrice = currentStand.size * PRICE_PER_M2;
+  const paqueteActivo = PAQUETES_STAND[paquete];
+  // El precio del paquete Oro reemplaza el del stand; con Básico se paga la tarifa por m².
+  const estimatedPrice =
+    paqueteActivo.precioFijo ?? currentStand.size * PRICE_PER_M2;
 
   const handleMapClick = (e: MouseEvent<HTMLDivElement>) => {
     const target = (e.target as HTMLElement).closest('.stand-node');
@@ -336,10 +366,48 @@ export default function InteractivePlano() {
               <span className="v">$us {PRICE_PER_M2} / m²</span>
             </div>
 
+            {currentStand.reserved ? (
+              <div className="stand-info-row">
+                <span className="k">Paquete</span>
+                <span className="v">—</span>
+              </div>
+            ) : (
+              <div className="stand-package-picker">
+                <span className="k">Paquete del stand</span>
+                <div className="stand-package-btns" role="group" aria-label="Paquete del stand">
+                  {(Object.keys(PAQUETES_STAND) as PaqueteStand[]).map((clave) => {
+                    const p = PAQUETES_STAND[clave];
+                    const precio = p.precioFijo ?? currentStand.size * PRICE_PER_M2;
+                    return (
+                      <button
+                        key={clave}
+                        type="button"
+                        className={`btn-filter-stand ${paquete === clave ? 'active' : ''}`}
+                        aria-pressed={paquete === clave}
+                        onClick={() => setPaquete(clave)}
+                      >
+                        {p.nombre}
+                        {clave === 'basico' ? ' (por defecto)' : ''} · $us{' '}
+                        {precio.toLocaleString('es-BO')}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="stand-package-benefits">
+                  <strong>Beneficios del paquete {paqueteActivo.nombre}:</strong>{' '}
+                  {paqueteActivo.beneficios}.
+                </p>
+              </div>
+            )}
+
             <div className="stand-price">
               <span className="lbl">Inversión estimada:</span>
               <span className="amt">$us {estimatedPrice.toLocaleString('es-BO')}</span>
-              <span className="cur">Dólares Americanos · Facturado</span>
+              <span className="cur">
+                {paquete === 'oro'
+                  ? 'Paquete Oro · Dólares Americanos'
+                  : 'Paquete Básico · Dólares Americanos'}
+              </span>
             </div>
 
             <div className="stand-includes">
@@ -355,15 +423,34 @@ export default function InteractivePlano() {
               </ul>
             </div>
 
-            <a
-              href={`https://wa.me/${RESERVATIONS_WA}?text=Hola,%20solicito%20reservar%20el%20STAND%20${encodeURIComponent(String(currentStand.id).padStart(2, '0'))}%20en%20EXPOINCO%202027`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-primary"
-              style={{ width: '100%', justifyContent: 'center' }}
-            >
-              {currentStand.reserved ? 'Consultar lista de espera' : 'Reservar este Stand'}
-            </a>
+            {currentStand.reserved ? (
+              <>
+                {/* docs/03 §2 y docs/11 §7.3: no hay lista de espera para stands reservados. */}
+                <p className="stand-reserved-note">
+                  Este stand ya está comprometido. Elige otro stand disponible en el plano.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={() => setFilter('disponibles')}
+                >
+                  Ver stands disponibles
+                </button>
+              </>
+            ) : (
+              <a
+                href={`https://wa.me/${RESERVATIONS_WA}?text=${encodeURIComponent(
+                  `Hola, solicito reservar el STAND ${String(currentStand.id).padStart(2, '0')} con el paquete ${paqueteActivo.nombre} en EXPOINCO 2027`,
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+                style={{ width: '100%', justifyContent: 'center' }}
+              >
+                Reservar este Stand
+              </a>
+            )}
           </div>
         </div>
       </div>

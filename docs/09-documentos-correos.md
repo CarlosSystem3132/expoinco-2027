@@ -16,25 +16,35 @@ Variables permitidas, formato `{{grupo.campo}}`:
 |---|---|
 | empresa | razon_social, nit, rubro, ciudad, pais |
 | contacto | nombre, cargo, saludo, correo, whatsapp |
-| stand | codigo, zona, tipo, area_m2, precio_base, precio_m2, beneficios_estandar |
+| stand | codigo, zona, tipo, area_m2, precio_base, precio_m2, precio_m2_fmt, beneficios_estandar |
+| stands[] | codigo, sector, area_m2, paquete, precio (lista, para documentos con varios stands) |
 | paquete | nombre, precio, beneficios |
+| paquetes[] | clave, nombre, precio_fmt, beneficios (lista de paquetes vigentes, para tablas comparativas) |
 | total | precio_stand, precio_paquete, precio_aplicado, descuento, final |
 | moneda | (sin campo) |
 | ejecutivo | nombre, cargo, whatsapp, correo |
 | evento | nombre, fecha, fecha_larga, anio, lugar |
 | documento | codigo, fecha_emision, fecha_emision_larga, validez_hasta |
-| remitente | razon_social, nit, datos_legales, correo, direccion, contacto, area, ciudad, whatsapp, telefono_fijo |
+| remitente | razon_social, nit, datos_legales, correo, direccion, contacto, area, ciudad, whatsapp, whatsapp_url, telefono_fijo, telefono_fijo_tel, mapa_url |
+| marca | nombre, subtitulo, firma_pie |
 | sitio | url |
 | condiciones | vigencia, pago |
+| documento (encabezado) | titulo, asunto |
+| qr | qr_svg (solo lo genera la API; nunca lo escribe el usuario) |
 
-- `bloqueo.minutos` se retira: el bloqueo no vence. En `stand`, `zona` es el sector y `tipo` queda sin uso.
-- El WhatsApp de botones y documentos es el del ejecutivo asignado.
-- Las variables `stand.*` describen un solo stand. Se añade la lista `stands[]` (código, sector, área, paquete, precio) para documentos con varios; el documento sigue en una hoja o se rechaza.
+Filtros permitidos: `capitalizar`, `default`, `replace`. Ningún otro.
+
+- `bloqueo.minutos` se retira: el bloqueo no vence. En `stand`, `zona` es el sector y `tipo` queda sin uso. `precio_m2_fmt` es `precio_m2` ya formateado con la moneda.
+- El WhatsApp de botones y documentos es el del ejecutivo asignado. `remitente.whatsapp_url`, `remitente.telefono_fijo_tel` y `remitente.mapa_url` son esas mismas cifras en formato de enlace (`wa.me`, `tel:` y mapa).
+- `marca.*` tiene los valores por defecto de EXPOINCO y el Admin los edita en el tema de marca; no son texto libre del ejecutivo.
+- Las variables `stand.*` describen un solo stand. Se añade la lista `stands[]` para documentos con varios; el documento sigue en una hoja o se rechaza.
 - Constancia: código, stands, paquete, precio referencial y ejecutivo; sin vencimiento.
 - El archivo emitido no cambia aunque cambie la plantilla.
 
 ## Correo
-Todo sale de `ventas@expoinmobiliariayconstruccion.com` (buzón configurado por el Admin, contraseña cifrada; envío mediante el relay de 06). Nunca desde correos personales. No se leen respuestas. Se registra cada envío y su error; se avisa al ejecutivo. 3 intentos. Topes diarios, calentamiento, exclusión y enlace de baja. Configurar SPF, DKIM y DMARC.
+Todo sale de `ventas@expoinmobiliariayconstruccion.com`. Nunca desde correos personales. No se leen respuestas. Se registra cada envío y su error; se avisa al ejecutivo. 3 intentos. Topes diarios, calentamiento, exclusión y enlace de baja.
+
+La contraseña del buzón y los topes diarios los registra el Admin en el panel y quedan cifrados: se escriben y no se vuelven a mostrar. La dirección y el secreto del relay de Hostinger son variables de entorno del servidor (06). Los registros SPF, DKIM y DMARC se configuran en el DNS, fuera de la plataforma.
 
 ## Invitación
 No se envía automáticamente al crear ni al importar una empresa. Es una acción de la estrategia: el ejecutivo la revisa y la envía manualmente desde la app. Texto plano sin adjuntos; respeta exclusión y topes. El reenvío también es manual.

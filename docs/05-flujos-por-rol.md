@@ -13,17 +13,17 @@
 5. «Confirmar reserva»: valida duplicados (07), vincula la empresa existente o la crea, conserva al ejecutivo propietario o asigna uno por equidad y pasa los stands a Bloqueado (en la web: «Reservado»), en una sola transacción. Origen `web`.
 6. Envía la confirmación de reserva a la empresa y notifica al ejecutivo; en su app ve los datos de la empresa y el seguimiento (constancia generada).
 7. La web muestra código, stands y ejecutivo, con «Descargar constancia» y «Contactar ejecutivo por WhatsApp».
-8. El contacto abre `wa.me` con el texto: «Hola, realicé mi reserva de los stands {stands}, código {codigo}, soy la empresa {empresa}».
+8. El contacto abre `wa.me` **del ejecutivo asignado** con el texto: «Hola, realicé mi reserva de los stands {stands}, código {codigo}, soy la empresa {empresa}». La empresa abre WhatsApp en el navegador y queda redirigida al número de su ejecutivo. Si el navegador bloquea la apertura, la web muestra el botón «Abrir WhatsApp» con el mismo enlace. **No hay números de WhatsApp fijos en el sitio ni se usa la API de WhatsApp.**
 9. El ChatBot lee el código del texto; si solo llega un archivo o falta el código, lo pide (no lee imágenes ni PDF). Con código válido desde el número registrado, el ChatBot responde con opciones (si el número no coincide, solo avisa al ejecutivo):
    - **1. Realizar pago:** contado o 2 cuotas. Al elegir pasa a En negociación y se congela el precio. Después: cuenta bancaria (texto) o QR (enlace). También puede abrir el enlace del modelo de contrato o solicitar descuento. Para concretar la venta notifica al ejecutivo con el historial.
    - **2. Coordinar con el ejecutivo:** lo notifica para continuar la negociación; el stand sigue Bloqueado.
 10. El ejecutivo genera el contrato, aplica un descuento permitido, edita el cuerpo, registra la venta y adjunta el comprobante.
 
 ## 2. Botón flotante de WhatsApp web
-Formulario con consulta → detección de duplicado → ejecutivo propietario o asignación → origen `whatsapp_web` → aviso en panel/app → `wa.me` con texto y código de referencia. El ChatBot de la app del ejecutivo responde según la consulta: informa, envía el enlace de la propuesta (solo con plantilla oficial publicada y precios vigentes), etc.
+Formulario con consulta → detección de duplicado → ejecutivo propietario o asignación → origen `whatsapp_web` → aviso en panel/app → `wa.me` **del ejecutivo asignado**, con texto y código de referencia. La empresa abre WhatsApp en el navegador; si este bloquea la apertura, se muestra el botón «Abrir WhatsApp». El ChatBot de la app del ejecutivo responde según la consulta: informa, envía el enlace de la propuesta (solo con plantilla oficial publicada y precios vigentes), etc. No hay números fijos ni API de WhatsApp.
 
 ## 3. Chat web
-Responde desde las FAQ. **Sin coincidencia**: «En este momento no puedo responder, déjanos tus datos y un ejecutivo te contactará». Ofrece formulario corto (origen `chat`) y WhatsApp. Sigue 1 o 2 y vincula la conversación.
+Responde desde las FAQ. **Sin coincidencia**: «En este momento no puedo responder, déjanos tus datos y un ejecutivo te contactará». Ofrece formulario corto (origen `chat`) y WhatsApp, con el mismo `wa.me` del ejecutivo asignado y el mismo botón «Abrir WhatsApp» si el navegador bloquea la apertura. Sigue 1 o 2 y vincula la conversación.
 
 ## 4. Cliente que escribe directo al WhatsApp del ejecutivo
 1. El ChatBot responde con opciones, informa, propone stands disponibles según el rubro y promociones, e inicia la reserva.

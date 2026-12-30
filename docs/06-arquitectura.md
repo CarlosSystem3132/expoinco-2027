@@ -64,7 +64,15 @@ La app consulta `/sync` cada 30 s en primer plano y al recibir un mensaje; antes
 Cada minuto: vencimientos de negociaciones y retenciones, avisos, cola de correo. Cada día: cuotas, respaldo, alerta de no asignadas y análisis del agente del Admin. Son repetibles sin duplicar. Los bloqueos no vencen.
 
 ## Seguridad y despliegue
-Acceso corto (15 min) y renovación (30 días) revocable; bloquear un usuario cierra sesiones. Variables: base, secretos JWT, relay, R2, Turnstile, URL públicas, secreto de tareas y clave maestra de las claves de IA del Admin. Entornos de prueba y producción separados. Android: APK firmado; Windows: instalador; ambos respetan la versión mínima de la API.
+Acceso corto (15 min) y renovación (30 días) revocable; bloquear un usuario cierra sesiones.
+
+**Variables de entorno del servidor** (nunca en el repositorio): base de datos, secretos JWT, URL y secreto del relay de correo, R2, Turnstile, URL públicas, secreto de tareas y clave maestra de las claves de IA del Admin.
+
+**Se registran desde el panel Admin, cifrados y sin volver a mostrarse:** la contraseña del buzón `ventas@` y sus topes diarios (09), y las claves de IA de EMC (04, 08, RF-40). Las claves de IA de cada ejecutivo se guardan solo en su dispositivo y no llegan a la API (RNF-04).
+
+**Fuera de la plataforma:** los registros SPF, DKIM y DMARC del dominio se configuran en el DNS.
+
+Entornos de prueba y producción separados. Android: APK firmado; Windows: instalador; ambos respetan la versión mínima de la API.
 
 ## Agentes
 El agente del ejecutivo corre en la app; solo el teléfono ejecuta. La ejecución periódica usa WorkManager (mínimo 15 minutos, sin hora garantizada). El agente del Admin corre en la API.

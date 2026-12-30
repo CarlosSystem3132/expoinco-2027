@@ -5357,3 +5357,72 @@ section[id] {
         animation: none !important;
     }
 }
+
+/* ==========================================================================
+   Plano de stands · selectors de paquete y filtros (2026-12-30)
+   Acta de decisiones P1 y P6. Se añade estilo a .stands-filter-btns y
+   .btn-filter-stand, que se usaban en InteractivePlano.tsx sin definir.
+   ========================================================================== */
+
+.stands-filter-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.btn-filter-stand {
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--steel);
+    background: #f1efe8;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.btn-filter-stand:hover {
+    border-color: var(--yellow);
+}
+
+.btn-filter-stand.active {
+    color: #1a1a1a;
+    background: var(--yellow);
+    border-color: var(--yellow);
+}
+
+.stand-package-picker {
+    border-bottom: 1px solid var(--line);
+    padding: 12px 0;
+}
+
+.stand-package-picker .k {
+    color: var(--steel);
+    font-weight: 600;
+    font-size: 0.9rem;
+    display: block;
+    margin-bottom: 10px;
+}
+
+.stand-package-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.stand-package-benefits {
+    margin: 12px 0 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--steel);
+}
+
+.stand-reserved-note {
+    margin: 0 0 12px;
+    font-size: 0.85rem;
+    line-height: 1.55;
+    color: var(--steel);
+}

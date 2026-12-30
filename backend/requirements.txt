@@ -1,0 +1,50 @@
+# Dependencias con versión fija (docs/06 «Arquitectura»). Ninguna sin usar.
+# API y servidor
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.7.1
+python-multipart==0.0.34
+email-validator==2.4.0
+
+# Base de datos asíncrona: la API es la única que escribe (docs/06)
+sqlalchemy[asyncio]==2.1.9
+greenlet==3.5.6
+asyncpg==0.32.0
+alembic==1.20.1
+
+# Seguridad y sesiones revocables (RNF-03)
+pyjwt==2.15.1
+argon2-cffi==25.1.0
+
+# Documentos PDF y QR (docs/09). Versión fija de WeasyPrint.
+jinja2==3.1.6
+weasyprint==70.0
+segno==1.6.6
+
+# Archivos privados en Cloudflare R2 (RNF-10)
+boto3==1.44.18
+
+# Normalización de teléfonos a E.164 (docs/04 «Restricciones»)
+phonenumbers==9.0.44
+
+# Exportación a CSV y Excel de reportes y respaldos (RF-12, RF-23)
+openpyxl==3.1.5
+
+# Registro estructurado. Nunca vuelca secretos ni datos personales (AGENTS.md, RNF-05)
+structlog==26.1.0
+
+# Observabilidad opcional. Solo se activa si hay SENTRY_DSN y sin datos personales.
+sentry-sdk==3.0.2
+
+# Cliente HTTP y pruebas
+httpx==0.29.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+# Motor SQLite asíncrono, solo para poder ejecutar las pruebas sin servidor de base de datos.
+aiosqlite==0.21.0
+
+# Calidad de código
+ruff==0.17.6
+mypy==2.4.1
+pre-commit==4.7.0

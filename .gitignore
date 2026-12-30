@@ -39,5 +39,4 @@ docker-compose.override.yml
 credentials.json
 client_secret.json
 
-# Archivos de imagenes y multimedia
-*.webp
+

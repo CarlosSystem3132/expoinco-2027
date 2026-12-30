@@ -1,13 +1,15 @@
 # AGENTS.md
 
 ## Lectura obligatoria
-README → docs/11 → docs/07 → docs/10. Después, el documento del área que se vaya a tocar.
+README → docs/11 → docs/07 → docs/10. Después, el documento del área que se vaya a tocar. `docs/13-arquitectura-requerida.md` fija la estructura del repositorio, `docs/14-acta-decisiones.md` registra el cierre de decisiones y el estado de los hallazgos, `docs/15-registro-procesos.md` es la bitácora de lo ejecutado y `docs/16-guia-arranque.md` explica cómo poner en marcha el backend.
 
 ## Cómo trabajar
 1. Desarrolla **por fases** (docs/10). No inicies una fase sin cumplir los criterios de la anterior.
 2. No inventes reglas de negocio, precios, cláusulas legales ni datos de stands. Si falta un insumo (docs/11 §3), usa un dato de prueba marcado `DEMO`, dilo en tu informe y nunca lo publiques.
 3. Si el código contradice los documentos, informa la contradicción antes de cambiar la regla.
 4. Todo cambio de regla actualiza su documento.
+5. Las decisiones del propietario se registran en docs/11 y en docs/14 antes de aplicarse.
+6. Al terminar cada fase o encargo, añade su entrada en `docs/15-registro-procesos.md`.
 
 ## Obligaciones técnicas
 - Solo la API modifica stands, precios, pagos y ventas.
@@ -19,7 +21,9 @@ README → docs/11 → docs/07 → docs/10. Después, el documento del área que
 - Dinero en decimal con 2 decimales, nunca coma flotante.
 
 ## Repositorio
-`frontend/` (Astro: sitio y panel) · `backend/` (FastAPI, módulos `router → service → repository`) · `wa_replyflow/` (app del ejecutivo) · `templates/` · `design/` (referencia inmutable) · `docs/` · `insumos/` · `render.yaml`
+Estructura completa en `docs/13-arquitectura-requerida.md`: `render.yaml` · `AGENTS.md` · `README.md` · `docs/` · `backend/` (FastAPI: `Dockerfile`, `requirements.txt`, `alembic.ini`, `app/main.py`, `app/core/`, `app/modules/`, `migrations/`, `tests/`) · `frontend/` (Astro: sitio y panel) · `wa_replyflow/` (app del ejecutivo) · `templates/` · `design/` (referencia inmutable) · `insumos/` (insumos del propietario)
+
+Cada módulo del backend: `router → service → repository` con esquemas Pydantic. `internal/` solo tiene routers delgados que llaman a los servicios existentes.
 
 ## Al terminar cada fase
 Entrega: qué se hizo, códigos RF cubiertos, pruebas ejecutadas, pendientes e instrucciones para probar.
