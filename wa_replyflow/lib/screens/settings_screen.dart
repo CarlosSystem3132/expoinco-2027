@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/bot_models.dart';
 import '../services/database_service.dart';
 import '../services/native_bridge.dart';
+import '../services/sync_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -76,6 +77,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ctrl.dispose();
     if (saved != null) {
       await _set(key, saved);
+    }
+  }
+
+  Future<void> _editApiUrl() async {
+    final ctrl = TextEditingController(text: SyncService.instance.apiBaseUrl);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Dirección de la API'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            hintText: 'https://api.dominio',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved != null && saved.isNotEmpty) {
+      final uri = Uri.tryParse(saved);
+      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+        await SyncService.instance.updateApiBaseUrl(saved);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Usa una URL http:// o https:// válida.')),
+        );
+      }
     }
   }
 
@@ -443,11 +477,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
 
         const Divider(height: 28),
+        _SectionTitle('Cuenta y sincronización EMC'),
+        ListenableBuilder(
+          listenable: SyncService.instance,
+          builder: (context, _) {
+            final sync = SyncService.instance;
+            final user = sync.session?.user;
+            return Column(
+              children: [
+                if (user != null)
+                  ListTile(
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: Text(user.nombreCompleto),
+                    subtitle: Text('${user.correo} · Rol: ${user.rol}'),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: const Text('Servidor API'),
+                  subtitle: Text(sync.apiBaseUrl),
+                  onTap: () => _editApiUrl(),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.sync_rounded),
+                  title: const Text('Sincronizar ahora'),
+                  subtitle: Text(
+                    sync.lastSyncAt == null
+                        ? 'Sin sincronización registrada'
+                        : 'Última: ${sync.lastSyncAt}',
+                  ),
+                  trailing: sync.syncing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.chevron_right_rounded),
+                  onTap: sync.syncing ? null : sync.syncNow,
+                ),
+                ListTile(
+                  leading: Icon(Icons.logout_rounded, color: cs.error),
+                  title: Text('Cerrar sesión', style: TextStyle(color: cs.error)),
+                  subtitle: const Text('Limpia el acceso y los datos sincronizados del teléfono.'),
+                  onTap: sync.logout,
+                ),
+              ],
+            );
+          },
+        ),
+
+        const Divider(height: 28),
         _SectionTitle('Respaldo local y privacidad'),
         ListTile(
-          leading: const Icon(Icons.lock_outline_rounded),
-          title: const Text('100% offline — Sin permiso INTERNET en release'),
-          subtitle: Text(_dbPath.isEmpty ? 'SQLite WAL: replyflow.db' : 'BD: $_dbPath'),
+          leading: const Icon(Icons.verified_user_outlined),
+          title: const Text('Conectado a la API de EMC (permiso INTERNET activo)'),
+          subtitle: Text(
+            'Sincroniza tu cartera, catálogo y reglas. Tus claves de IA y chats personales no se suben.\n'
+            '${_dbPath.isEmpty ? 'SQLite WAL: replyflow.db' : 'BD: $_dbPath'}',
+          ),
         ),
         Wrap(
           spacing: 10,

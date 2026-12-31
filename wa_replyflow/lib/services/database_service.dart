@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../models/bot_models.dart';
+import '../models/sync_models.dart';
 
 /// Servicio SQLite compartido con el servicio nativo Kotlin (`replyflow.db` en modo WAL).
 class DatabaseService {
@@ -11,7 +12,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   static const String dbName = 'replyflow.db';
-  static const int dbVersion = 1;
+  static const int dbVersion = 2;
 
   Database? _db;
 
@@ -30,6 +31,9 @@ class DatabaseService {
         await db.rawQuery('PRAGMA journal_mode = WAL;');
       },
       onCreate: (db, version) async {
+        await _createSchema(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
         await _createSchema(db);
       },
       onOpen: (db) async {
@@ -142,6 +146,100 @@ class DatabaseService {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_logs_created_at ON reply_logs (created_at DESC);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_logs_chat_rule ON reply_logs (chat_key, rule_id, status, created_at DESC);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_sessions_paused ON chat_sessions (paused_until);');
+
+    // Tablas locales de sesión y sincronización (A1 · RF-18, RF-33).
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS auth_session (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        access_token TEXT NOT NULL,
+        refresh_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        correo TEXT NOT NULL,
+        rol TEXT NOT NULL,
+        nombre TEXT,
+        apellido TEXT,
+        whatsapp TEXT NOT NULL,
+        debe_cambiar_password INTEGER NOT NULL DEFAULT 0,
+        last_sync_at TEXT
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_empresas (
+        id TEXT PRIMARY KEY,
+        razon_social TEXT NOT NULL,
+        correo TEXT NOT NULL,
+        whatsapp TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        actualizado_en TEXT
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_operaciones (
+        id TEXT PRIMARY KEY,
+        codigo TEXT NOT NULL,
+        empresa_id TEXT NOT NULL,
+        fase TEXT NOT NULL,
+        total TEXT NOT NULL,
+        vence_en TEXT,
+        actualizado_en TEXT,
+        stands_json TEXT NOT NULL DEFAULT '[]'
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_notificaciones (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        detalle TEXT,
+        leida INTEGER NOT NULL DEFAULT 0,
+        creado_en TEXT
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_plano (
+        id TEXT PRIMARY KEY,
+        codigo TEXT NOT NULL,
+        sector TEXT NOT NULL,
+        estado_web TEXT NOT NULL
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_paquetes (
+        id TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL,
+        precio TEXT NOT NULL,
+        activo INTEGER NOT NULL DEFAULT 1
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_cuentas (
+        id TEXT PRIMARY KEY,
+        banco TEXT NOT NULL,
+        titular TEXT NOT NULL,
+        numero TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        moneda TEXT NOT NULL,
+        instrucciones TEXT
+      );
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_conocimiento (
+        id TEXT PRIMARY KEY,
+        titulo TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        obligatorio INTEGER NOT NULL DEFAULT 0
+      );
+    ''');
+
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_empresas_nombre ON sync_empresas (razon_social COLLATE NOCASE);');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_operaciones_empresa ON sync_operaciones (empresa_id);');
   }
 
   // -------------------- SETTINGS --------------------
@@ -537,5 +635,122 @@ class DatabaseService {
       'filters': importedFilters,
       'schedules': importedSchedules,
     };
+  }
+
+  // -------------------- AUTH SESSION & SYNC (A1 · RF-18, RF-33) --------------------
+
+  Future<AuthSession?> getSession() async {
+    final db = await database;
+    final rows = await db.query('auth_session', where: 'id = 1', limit: 1);
+    if (rows.isEmpty) return null;
+    return AuthSession.fromMap(rows.first);
+  }
+
+  Future<void> saveSession(AuthSession session) async {
+    final db = await database;
+    await db.insert(
+      'auth_session',
+      session.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Al cerrar sesión se limpian los tokens y toda la cartera sincronizada
+  /// para que otro ejecutivo en el mismo teléfono nunca vea datos ajenos.
+  Future<void> clearSessionAndSyncData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('auth_session');
+      await txn.delete('sync_empresas');
+      await txn.delete('sync_operaciones');
+      await txn.delete('sync_notificaciones');
+      await txn.delete('sync_plano');
+      await txn.delete('sync_paquetes');
+      await txn.delete('sync_cuentas');
+      await txn.delete('sync_conocimiento');
+    });
+  }
+
+  Future<void> applySyncPayload(SyncPayload payload) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final empresa in payload.empresas) {
+        await txn.insert(
+          'sync_empresas',
+          empresa.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      for (final op in payload.operaciones) {
+        await txn.insert(
+          'sync_operaciones',
+          op.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      for (final notif in payload.notificaciones) {
+        await txn.insert(
+          'sync_notificaciones',
+          notif.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+
+      // Catálogos y plano se reemplazan completos porque /v1/sync los envía íntegros.
+      await txn.delete('sync_plano');
+      for (final stand in payload.plano) {
+        await txn.insert('sync_plano', stand.toMap());
+      }
+      await txn.delete('sync_paquetes');
+      for (final paquete in payload.paquetes) {
+        await txn.insert('sync_paquetes', paquete.toMap());
+      }
+      await txn.delete('sync_cuentas');
+      for (final cuenta in payload.cuentasActivas) {
+        await txn.insert('sync_cuentas', cuenta.toMap());
+      }
+      await txn.delete('sync_conocimiento');
+      for (final item in payload.conocimiento) {
+        await txn.insert('sync_conocimiento', item.toMap());
+      }
+
+      if (payload.servidor.isNotEmpty) {
+        await txn.update(
+          'auth_session',
+          {'last_sync_at': payload.servidor},
+          where: 'id = 1',
+        );
+      }
+    });
+  }
+
+  Future<List<EmpresaSync>> getEmpresas({String? search}) async {
+    final db = await database;
+    final rows = await db.query(
+      'sync_empresas',
+      where: 'estado = ?',
+      whereArgs: ['activa'],
+      orderBy: 'razon_social COLLATE NOCASE ASC',
+    );
+    var items = rows.map(EmpresaSync.fromMap).toList();
+    if (search != null && search.trim().isNotEmpty) {
+      final q = search.trim().toLowerCase();
+      items = items
+          .where((e) =>
+              e.razonSocial.toLowerCase().contains(q) ||
+              e.correo.toLowerCase().contains(q) ||
+              e.whatsapp.toLowerCase().contains(q))
+          .toList();
+    }
+    return items;
+  }
+
+  Future<List<OperacionSync>> getOperaciones() async {
+    final db = await database;
+    final rows = await db.query(
+      'sync_operaciones',
+      orderBy: 'actualizado_en DESC',
+    );
+    return rows.map(OperacionSync.fromMap).toList();
   }
 }

@@ -1,15 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!--
-      PRIVACIDAD 100%: Este manifest NO declara android.permission.INTERNET.
-      Tus mensajes, reglas y logs jamás salen de tu dispositivo.
-      (Flutter agrega INTERNET automáticamente solo en builds debug/profile para hot reload).
+      Requiere android.permission.INTERNET para conectarse a la API oficial de EMC
+      (sesión, cartera, catálogo y sincronización) y a los proveedores de IA que
+      configure cada ejecutivo. Los chats personales no se suben al servidor (docs/08).
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
-        android:label="ReplyFlow"
+        android:label="EXPOINCO Ejecutivo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"

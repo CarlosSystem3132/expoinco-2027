@@ -1085,4 +1085,72 @@ La prueba se ejecutó 10 veces seguidas sin ningún fallo (no es frágil). `test
 
 **Nota.** Con `test_07_concurrencia_postgres.py` superado contra PostgreSQL 16 real queda cerrado el pendiente de verificación de concurrencia de B1 (`docs/11 §12`).
 
+---
+
+## Entrada 25 · 2026-12-31 · Fase A1 Base (Android) sobre `wa_replyflow`
+
+**Encargo.** Leer la documentación y comenzar con la siguiente fase correspondiente según `docs/10-fases.md` (con P0–W4 ya completos y auditados, corresponde **A1 Base (Android)**, RF-18 y RF-33, incluyendo el cierre de los hallazgos H8 y H9 de `docs/14`).
+
+### Cambios realizados
+
+| # | Archivo | Cambio | RF / Hallazgo |
+|---|---|---|---|
+| 1 | `wa_replyflow/android/app/src/main/AndroidManifest.xml` | Añadido `android.permission.INTERNET`, actualizado el comentario de privacidad según `docs/08` y renombrada la etiqueta a «EXPOINCO Ejecutivo» | H9, `docs/08` |
+| 2 | `wa_replyflow/android/app/src/main/kotlin/com/replyflow/wa_replyflow/ReplyFlowDatabase.kt` | Retiradas las reglas de ejemplo con precios/dirección ficticios (`$150 / $280 / $450`, «Av. Principal #123», pedidos) y reemplazadas por las reglas iniciales oficiales de EXPOINCO 2027 (paquetes, fechas 21–23 abril 2027, formas de pago y derivación de 2 h) | H8, `docs/07`, `docs/08` |
+| 3 | `wa_replyflow/lib/models/sync_models.dart` | Modelos tipados para sesión y respuesta de `GET /v1/sync` (`UserProfile`, `AuthSession`, `EmpresaSync`, `OperacionSync`, `NotificacionSync`, `PlanoStandSync`, `PaqueteSync`, `CuentaActivaSync`, `ConocimientoSync`, `SyncPayload`) | RF-18, RF-33 |
+| 4 | `wa_replyflow/lib/services/api_client.dart` | Cliente HTTP tipado sin dependencias externas para `/v1/auth/login`, `/v1/auth/refresh`, `/v1/auth/logout`, `/v1/auth/password`, `/v1/auth/yo` y `/v1/sync`; URL configurable por `--dart-define=API_URL` o desde Ajustes | RF-18, RF-33 |
+| 5 | `wa_replyflow/lib/services/database_service.dart` | Migración segura de `replyflow.db` a versión 2 (`onUpgrade` sin alterar las tablas usadas por Kotlin): tablas `auth_session`, `sync_empresas`, `sync_operaciones`, `sync_notificaciones`, `sync_plano`, `sync_paquetes`, `sync_cuentas` y `sync_conocimiento`. Al cerrar sesión se limpian tokens y cartera local | RF-18, RF-33 |
+| 6 | `wa_replyflow/lib/services/sync_service.dart` | Gestión de sesión, cambio obligatorio de contraseña, renovación automática ante `401` y sincronización en primer plano cada 30 s (`docs/11 §2.11`) más bajo demanda | RF-18, RF-33 |
+| 7 | `wa_replyflow/lib/screens/login_screen.dart` | Pantallas `LoginScreen` (con selector opcional de URL de API) y `ChangePasswordScreen` obligatoria en primer ingreso | RF-18, `docs/11 §11.6` |
+| 8 | `wa_replyflow/lib/screens/portfolio_screen.dart` | Pantalla **Empresas** con búsqueda local, pull-to-refresh, conteo de operaciones por empresa y visualización exclusiva de la cartera asignada al ejecutivo | RF-18, RF-33 |
+| 9 | `wa_replyflow/lib/screens/settings_screen.dart`, `wa_replyflow/lib/main.dart`, `wa_replyflow/README.md` | Reemplazada la declaración «100% offline — Sin permiso INTERNET en release»; agregada sección de cuenta/servidor API/sincronización/cierre de sesión; marca EXPOINCO (`#F5B301`) y acceso protegido en `main.dart` (el Simulador queda accesible desde la pestaña ChatBot) | H9, RF-18, RF-33 |
+| 10 | `wa_replyflow/test/sync_models_test.dart` | Pruebas unitarias de `UserProfile`, `AuthSession` y parseo de `/v1/sync` | RF-18, RF-33 |
+
+### Verificación ejecutada
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter pub get` | OK (sin agregar dependencias nuevas) |
+| `flutter analyze` | **No issues found** |
+| `flutter test` | **8/8 pruebas aprobadas** (`widget_test.dart` + `sync_models_test.dart`) |
+
+### Pendiente
+
+- Prueba integral en emulador o teléfono Android real contra el backend encendido (`./android/gradlew -p android testDebugUnitTest` y `flutter build apk`).
+- Siguiente fase según `docs/10-fases.md`: **A2 Ventas** (cartera completa, plano, negociación, venta, pagos, documentos, reportes).
+
+---
+
+## Entrada 26 · 2026-12-31 · Fase A2 Ventas (Android) sobre `wa_replyflow`
+
+**Encargo.** Continuar con la fase **A2 Ventas** según `docs/10-fases.md` (RF-19 a RF-23, RF-35 y RF-36; criterio: «Venta completa desde el teléfono; sin internet no registra ventas»).
+
+### Cambios realizados
+
+| # | Archivo | Cambio | RF |
+|---|---|---|---|
+| 1 | `wa_replyflow/lib/models/sales_models.dart` | Modelos tipados para empresas, stands, paquetes, operaciones, pagos, saldo, plantillas publicadas, documentos generados y reportes propios, más helper `etiquetaFase` | RF-19 a RF-23, RF-35, RF-36 |
+| 2 | `wa_replyflow/lib/services/api_client.dart` | Cabecera `Idempotency-Key` y soporte de texto plano (CSV); métodos para `/v1/empresas`, `/v1/stands`, `/v1/paquetes`, `/v1/operaciones` (crear, extender, cancelar, cambiar stand), `/pagos`, `/saldo`, `/v1/plantillas`, `/v1/documentos`, `/v1/mis-reportes` y `/v1/mis-reportes/exportar` | RF-19 a RF-23, RF-35, RF-36 |
+| 3 | `wa_replyflow/lib/services/sync_service.dart` | Helper `runWithAuth<T>` con renovación automática ante `401` y generador `newIdempotencyKey`; sin cola offline para escrituras | RF-19, RF-20, RF-36 |
+| 4 | `wa_replyflow/lib/screens/floor_plan_screen.dart` | Pantalla **Plano** con los 5 estados por sector, filtros y selección múltiple solo de stands disponibles (sin máximo) para iniciar negociación | RF-19, RF-20 |
+| 5 | `wa_replyflow/lib/screens/sales_screen.dart` | Pantalla **Reservas y ventas** con filtros por etapa, registro de pago (USD/Bs., n.º de transacción único, forma de pago e `Idempotency-Key`), ver pagos/saldo, extender 3 días, cambiar stand, cancelar con motivo y modal reutilizable `showIniciarNegociacionSheet` | RF-20, RF-35, RF-36 |
+| 6 | `wa_replyflow/lib/screens/portfolio_screen.dart` y `company_detail_screen.dart` | Alta **Nueva empresa** directo contra la API y ficha de empresa con operaciones, generación de PDF desde plantillas publicadas, limpiar seguimiento y descarte con motivo | RF-19, RF-21, RF-22 |
+| 7 | `wa_replyflow/lib/screens/reports_screen.dart` | Pantalla **Mis reportes** con ocupación general, oportunidades por etapa, ventas, metas y exportación CSV | RF-23 |
+| 8 | `wa_replyflow/lib/main.dart` | Navegación principal **Empresas / Plano / Ventas / Reportes / ChatBot** con accesos directos a Reglas, Simulador, Logs y Configuración | RF-19 a RF-23 |
+| 9 | `wa_replyflow/test/sales_models_test.dart` | Pruebas unitarias de `StandDetalle`, `OperacionDetalle`, `PlantillaItem` y `MisReportes` | RF-19 a RF-23 |
+
+### Verificación ejecutada
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test` | **12/12 pruebas aprobadas** (`widget_test.dart` + `sync_models_test.dart` + `sales_models_test.dart`) |
+
+### Pendiente
+
+- Prueba integral en emulador o teléfono Android real contra el backend encendido (`./android/gradlew -p android testDebugUnitTest` y `flutter build apk`).
+- Siguiente fase según `docs/10-fases.md`: **A3 ChatBot** (RF-24, RF-25, RF-52 a RF-55).
+
+
+
 

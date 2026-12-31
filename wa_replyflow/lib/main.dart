@@ -1,24 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/dashboard_screen.dart';
+import 'screens/floor_plan_screen.dart';
+import 'screens/login_screen.dart';
 import 'screens/logs_screen.dart';
+import 'screens/portfolio_screen.dart';
+import 'screens/reports_screen.dart';
 import 'screens/rules_screen.dart';
+import 'screens/sales_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/simulator_screen.dart';
+import 'services/sync_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ReplyFlowApp());
+  await SyncService.instance.init();
+  runApp(const ExpoincoApp());
 }
 
-class ReplyFlowApp extends StatelessWidget {
-  const ReplyFlowApp({super.key});
+class ExpoincoApp extends StatelessWidget {
+  const ExpoincoApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF0F8B6D);
+    // Marca EXPOINCO: dorado #F5B301 y oscuro #3A3A3A.
+    const seed = Color(0xFFF5B301);
     return MaterialApp(
-      title: 'ReplyFlow',
+      title: 'EXPOINCO Ejecutivo',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: ThemeData(
@@ -29,7 +37,24 @@ class ReplyFlowApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
       ),
-      home: const HomeShell(),
+      home: ListenableBuilder(
+        listenable: SyncService.instance,
+        builder: (context, _) {
+          final sync = SyncService.instance;
+          if (!sync.initialized) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (!sync.isAuthenticated) {
+            return const LoginScreen();
+          }
+          if (sync.mustChangePassword) {
+            return const ChangePasswordScreen();
+          }
+          return const HomeShell();
+        },
+      ),
     );
   }
 }
@@ -45,24 +70,65 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
   static const List<String> _titles = [
-    'ReplyFlow',
-    'Reglas y FAQs',
-    'Simulador en vivo',
-    'Actividad',
-    'Configuración',
+    'Mi cartera',
+    'Plano',
+    'Reservas y ventas',
+    'Mis reportes',
+    'ChatBot',
   ];
+
+  void _pushScreen(String title, Widget body) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: body,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final screens = <Widget>[
-      DashboardScreen(
-        onOpenRules: () => setState(() => _index = 1),
-        onOpenSimulator: () => setState(() => _index = 2),
+      const PortfolioScreen(),
+      const FloorPlanScreen(),
+      const SalesScreen(),
+      const ReportsScreen(),
+      Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.rule_rounded, size: 16),
+                  label: const Text('Reglas'),
+                  onPressed: () => _pushScreen('Reglas y FAQs', const RulesScreen()),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.science_rounded, size: 16),
+                  label: const Text('Simulador'),
+                  onPressed: () => _pushScreen('Simulador en vivo', const SimulatorScreen()),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.history_rounded, size: 16),
+                  label: const Text('Logs'),
+                  onPressed: () => _pushScreen('Actividad', const LogsScreen()),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: DashboardScreen(
+              onOpenRules: () => _pushScreen('Reglas y FAQs', const RulesScreen()),
+              onOpenSimulator: () => _pushScreen('Simulador en vivo', const SimulatorScreen()),
+            ),
+          ),
+        ],
       ),
-      const RulesScreen(),
-      const SimulatorScreen(),
-      const LogsScreen(),
-      const SettingsScreen(),
     ];
 
     return Scaffold(
@@ -72,6 +138,19 @@ class _HomeShellState extends State<HomeShell> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         centerTitle: false,
+        actions: [
+          if (_index == 0)
+            IconButton(
+              tooltip: 'Sincronizar',
+              icon: const Icon(Icons.sync_rounded),
+              onPressed: SyncService.instance.syncNow,
+            ),
+          IconButton(
+            tooltip: 'Configuración',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: () => _pushScreen('Configuración', const SettingsScreen()),
+          ),
+        ],
       ),
       body: screens[_index],
       bottomNavigationBar: NavigationBar(
@@ -79,29 +158,29 @@ class _HomeShellState extends State<HomeShell> {
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
-            label: 'Panel',
+            icon: Icon(Icons.business_outlined),
+            selectedIcon: Icon(Icons.business_rounded),
+            label: 'Empresas',
           ),
           NavigationDestination(
-            icon: Icon(Icons.rule_outlined),
-            selectedIcon: Icon(Icons.rule_rounded),
-            label: 'Reglas',
+            icon: Icon(Icons.grid_view_outlined),
+            selectedIcon: Icon(Icons.grid_view_rounded),
+            label: 'Plano',
           ),
           NavigationDestination(
-            icon: Icon(Icons.science_outlined),
-            selectedIcon: Icon(Icons.science_rounded),
-            label: 'Simular',
+            icon: Icon(Icons.point_of_sale_outlined),
+            selectedIcon: Icon(Icons.point_of_sale_rounded),
+            label: 'Ventas',
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history_rounded),
-            label: 'Logs',
+            icon: Icon(Icons.bar_chart_outlined),
+            selectedIcon: Icon(Icons.bar_chart_rounded),
+            label: 'Reportes',
           ),
           NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded),
-            label: 'Ajustes',
+            icon: Icon(Icons.smart_toy_outlined),
+            selectedIcon: Icon(Icons.smart_toy_rounded),
+            label: 'ChatBot',
           ),
         ],
       ),

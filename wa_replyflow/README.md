@@ -1,6 +1,6 @@
-# ReplyFlow (`wa_replyflow`)
+# EXPOINCO Ejecutivo (`wa_replyflow`)
 
-Bot local de respuestas automáticas (**\$0 · sin IA · sin servidor · sin permiso `INTERNET`**) para **WhatsApp** y **WhatsApp Business** en **Android 15**, construido con **Flutter 3.50 + Kotlin + SQLite (modo WAL)**.
+App del ejecutivo comercial de **EXPOINCO 2027** con sincronización a la API oficial de EMC (permiso `INTERNET` activo) y ChatBot local para **WhatsApp** y **WhatsApp Business** en **Android**, construida con **Flutter 3.50 + Kotlin + SQLite (modo WAL)**.
 
 Toda la arquitectura, requisitos, configuración obligatoria en Android 15 (Ajustes restringidos, Acceso a notificaciones, batería), firma de APK, solución de problemas y guía de uso están en:
 

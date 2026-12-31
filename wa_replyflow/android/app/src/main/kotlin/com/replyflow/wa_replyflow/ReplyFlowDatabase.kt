@@ -227,7 +227,7 @@ class ReplyFlowDatabase(context: Context) :
             val now = System.currentTimeMillis()
             insertRuleSeed(
                 db, now,
-                name = "Saludo y Menú Principal",
+                name = "Saludo y Menú Principal EXPOINCO",
                 category = "Menú",
                 pattern = "hola|buenas|buenos dias|buenas tardes|buenas noches|menu|inicio|info",
                 matchType = "contains_any",
@@ -235,51 +235,59 @@ class ReplyFlowDatabase(context: Context) :
                 nextState = "main_menu",
                 stateTtlSec = 900,
                 cooldownSec = 20,
-                responseText = "¡Hola {first_name}! Bienvenido/a.\n" +
+                responseText = "¡Hola {first_name}! Bienvenido/a a EXPOINCO 2027 (Expo Inmobiliaria y Construcción EMC El Alto).\n" +
                     "Elige una opción respondiendo con el número:\n" +
-                    "1. Precios y planes\n" +
-                    "2. Horarios de atención\n" +
-                    "3. Ubicación\n" +
+                    "1. Stands y paquetes\n" +
+                    "2. Fechas del evento\n" +
+                    "3. Formas de pago\n" +
                     "4. Hablar con un asesor\n---\n" +
-                    "¡Qué tal {first_name}! Soy la respuesta automática.\n" +
+                    "¡Qué tal {first_name}! Soy el asistente de EXPOINCO 2027.\n" +
                     "Escribe el número de tu consulta:\n" +
-                    "1. Precios\n" +
-                    "2. Horarios\n" +
-                    "3. Ubicación\n" +
-                    "4. Asesor humano",
+                    "1. Stands y paquetes\n" +
+                    "2. Fechas del evento\n" +
+                    "3. Formas de pago\n" +
+                    "4. Asesor comercial",
             )
             insertRuleSeed(
                 db, now,
-                name = "Menú Opción 1: Precios",
+                name = "Menú Opción 1: Stands y paquetes",
                 category = "Menú",
-                pattern = "1|precios|precio|uno",
+                pattern = "1|precios|precio|stands|stand|paquetes|paquete|uno",
                 matchType = "exact",
                 priority = 95,
                 requiredState = "main_menu",
                 nextState = "main_menu",
-                responseText = "Nuestros precios actualizados:\n• Plan Básico: \$150\n• Plan Estándar: \$280\n• Plan Pro: \$450\n<<<SPLIT>>>Responde 4 para hablar con un asesor o *menu* para volver.",
+                responseText = "Paquetes iniciales EXPOINCO 2027 (stands de 3×3 m, sujetos a los valores vigentes del catálogo oficial):\n" +
+                    "• Básico (1 stand): 98 USD/m² (882 USD)\n" +
+                    "• Oro (1 stand): 1.800 USD\n" +
+                    "• Platino (2 stands): 2.850 USD\n" +
+                    "• Diamante (3 stands): 3.800 USD\n" +
+                    "<<<SPLIT>>>Responde 4 para hablar con tu ejecutivo comercial o *menu* para volver.",
             )
             insertRuleSeed(
                 db, now,
-                name = "Menú Opción 2: Horarios",
+                name = "Menú Opción 2: Fechas del evento",
                 category = "Menú",
-                pattern = "2|horarios|horario|dos",
+                pattern = "2|fechas|fecha|horarios|horario|cuando|dos",
                 matchType = "exact",
                 priority = 95,
                 requiredState = "main_menu",
                 nextState = "main_menu",
-                responseText = "Atendemos en los siguientes horarios:\n• Lunes a Viernes: 08:30 a 18:30\n• Sábados: 09:00 a 13:00\n• Domingos: Cerrado\n\nResponde *menu* para ver otras opciones.",
+                responseText = "EXPOINCO El Alto 2027 se realizará el 21, 22 y 23 de abril de 2027.\n" +
+                    "Horario de atención comercial: Lunes a Viernes de 08:30 a 18:30, Sábados de 09:00 a 13:00.\n\n" +
+                    "Responde *menu* para ver otras opciones.",
             )
             insertRuleSeed(
                 db, now,
-                name = "Menú Opción 3: Ubicación",
+                name = "Menú Opción 3: Formas de pago",
                 category = "Menú",
-                pattern = "3|ubicacion|direccion|tres",
+                pattern = "3|pago|pagos|cuotas|contado|tres",
                 matchType = "exact",
                 priority = 95,
                 requiredState = "main_menu",
                 nextState = "main_menu",
-                responseText = "Estamos ubicados en Av. Principal #123 (edita esta regla con tu dirección real).\n\nResponde *menu* para volver al menú.",
+                responseText = "Trabajamos en USD (también admitimos Bs. al tipo de cambio vigente), al contado o en 2 cuotas (cuota 1 ≥ 50 % del total).\n" +
+                    "Tu ejecutivo te enviará las cuentas oficiales y el QR verificados. Responde 4 para coordinar o *menu* para volver.",
             )
             insertRuleSeed(
                 db, now,
@@ -292,67 +300,48 @@ class ReplyFlowDatabase(context: Context) :
                 nextState = StateTokens.CLEAR,
                 pauseChatSec = 7200,
                 notifyHuman = 1,
-                responseText = "Perfecto {first_name}. Pausé las respuestas automáticas en este chat para que te atienda personalmente en breve.",
+                responseText = "Perfecto {first_name}. Pausé las respuestas automáticas en este chat por 2 horas para que tu ejecutivo te atienda personalmente en breve.",
             )
             insertRuleSeed(
                 db, now,
-                name = "Consulta de Pedido (Regex)",
-                category = "Pedidos",
-                pattern = "pedido\\s+#?(\\d{3,8})",
-                matchType = "regex",
-                priority = 92,
-                responseText = "Recibí tu consulta sobre el pedido #$1. En unos minutos verifico su estado y te confirmo por aquí.",
-            )
-            insertRuleSeed(
-                db, now,
-                name = "FAQ Precios (Fuzzy)",
+                name = "FAQ Precios y Paquetes (Fuzzy)",
                 category = "FAQs",
-                pattern = "precio|precios|costo|cuanto cuesta|cuanto vale|tarifa",
+                pattern = "precio|precios|costo|cuanto cuesta|cuanto vale|tarifa|paquete|stand",
                 matchType = "fuzzy",
                 fuzzyThreshold = 0.72,
                 priority = 80,
-                responseText = "Hola {first_name}, nuestros precios empiezan desde \$150. Si quieres el detalle completo, escribe *menu* y elige la opción 1.",
+                responseText = "Hola {first_name}, los stands de 9 m² parten desde el paquete Básico (98 USD/m²). Escribe *menu* y elige la opción 1 para ver Oro, Platino y Diamante.",
             )
             insertRuleSeed(
                 db, now,
-                name = "FAQ Horarios (Fuzzy)",
+                name = "FAQ Fechas y Horarios (Fuzzy)",
                 category = "FAQs",
-                pattern = "horario|horarios|hora abren|atienden|estan abiertos",
+                pattern = "fecha|fechas|cuando es|horario|horarios|hora abren|atienden|estan abiertos",
                 matchType = "fuzzy",
                 fuzzyThreshold = 0.72,
                 priority = 80,
-                responseText = "Nuestro horario de atención es de lunes a viernes de 08:30 a 18:30 y sábados de 09:00 a 13:00.",
-            )
-            insertRuleSeed(
-                db, now,
-                name = "FAQ Ubicación (Fuzzy)",
-                category = "FAQs",
-                pattern = "ubicacion|direccion|donde quedan|donde estan|sucursal",
-                matchType = "fuzzy",
-                fuzzyThreshold = 0.72,
-                priority = 80,
-                responseText = "Nos encuentras en Av. Principal #123. (Personaliza esta dirección desde ReplyFlow → Reglas).",
+                responseText = "EXPOINCO El Alto 2027 es el 21, 22 y 23 de abril de 2027. Atendemos consultas de lunes a viernes de 08:30 a 18:30 y sábados de 09:00 a 13:00.",
             )
             insertRuleSeed(
                 db, now,
                 name = "FAQ Métodos de Pago",
                 category = "FAQs",
-                pattern = "pago|pagos|transferencia|qr|tarjeta|efectivo",
+                pattern = "pago|pagos|transferencia|qr|cuotas|contado",
                 matchType = "contains_any",
                 priority = 80,
-                responseText = "Aceptamos pagos por QR, transferencia bancaria, tarjeta y efectivo.",
+                responseText = "Aceptamos pagos al contado o en 2 cuotas (mínimo 50 % en la primera). Solicita las cuentas bancarias y QR oficiales a tu ejecutivo escribiendo *asesor*.",
             )
             insertRuleSeed(
                 db, now,
                 name = "Derivar a Humano (Global)",
                 category = "Handoff",
-                pattern = "hablar con asesor|quiero un asesor|persona real|agente humano",
+                pattern = "hablar con asesor|quiero un asesor|persona real|agente humano|descuento|reclamo",
                 matchType = "contains_any",
                 priority = 88,
                 nextState = StateTokens.CLEAR,
                 pauseChatSec = 7200,
                 notifyHuman = 1,
-                responseText = "Entendido {first_name}, ya desactivé el bot para tu chat por 2 horas. Te respondo personalmente pronto.",
+                responseText = "Entendido {first_name}, ya desactivé el bot para tu chat por 2 horas. Tu ejecutivo te responde personalmente pronto.",
             )
             insertRuleSeed(
                 db, now,
@@ -374,7 +363,7 @@ class ReplyFlowDatabase(context: Context) :
                 priority = 1,
                 cooldownSec = 600,
                 isActive = 0,
-                responseText = "Gracias por escribir, {first_name}. No entendí tu consulta; escribe *menu* para ver las opciones disponibles.",
+                responseText = "Gracias por escribir, {first_name}. No entendí tu consulta; escribe *menu* para ver las opciones de EXPOINCO 2027.",
             )
         }
     }
