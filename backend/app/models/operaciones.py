@@ -3,6 +3,7 @@
 Aquí vive la garantía de que ningún stand se compromete dos veces:
 índices únicos parciales en la base de datos, no comprobaciones en el código.
 """
+
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -21,7 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import BaseModel
+from app.models.base import BaseModel, columna_enum
 from app.models.enums import Conciliacion, FaseOperacion, Origen
 
 
@@ -45,8 +46,8 @@ class Operacion(BaseModel):
     ejecutivo_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("usuario.id", ondelete="SET NULL"), nullable=True
     )
-    fase: Mapped[FaseOperacion] = mapped_column(nullable=False)
-    origen: Mapped[Origen] = mapped_column(nullable=False)
+    fase: Mapped[FaseOperacion] = columna_enum(FaseOperacion)
+    origen: Mapped[Origen] = columna_enum(Origen)
     # El bloqueo no vence: vence_en es NULL mientras la fase sea bloqueo (docs/07).
     vence_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     bloqueado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -166,9 +167,7 @@ class Pago(BaseModel):
     cuenta_pago_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("cuenta_pago.id", ondelete="SET NULL"), nullable=True
     )
-    conciliacion: Mapped[Conciliacion] = mapped_column(
-        nullable=False, default=Conciliacion.PENDIENTE
-    )
+    conciliacion: Mapped[Conciliacion] = columna_enum(Conciliacion, default=Conciliacion.PENDIENTE)
     conciliado_por: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("usuario.id", ondelete="SET NULL"), nullable=True
     )

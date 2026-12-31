@@ -1,19 +1,20 @@
 """Enumeraciones del dominio. Los valores son estables y viajan por la API."""
+
 import enum
 
 
-class Rol(str, enum.Enum):
+class Rol(enum.StrEnum):
     ADMIN = "admin"
     EJECUTIVO = "ejecutivo"
 
 
-class EstadoUsuario(str, enum.Enum):
+class EstadoUsuario(enum.StrEnum):
     ACTIVO = "activo"
     BLOQUEADO = "bloqueado"
     DESACTIVADO = "desactivado"
 
 
-class EstadoStand(str, enum.Enum):
+class EstadoStand(enum.StrEnum):
     """docs/07 «Estados del stand»."""
 
     DISPONIBLE = "disponible"
@@ -23,7 +24,7 @@ class EstadoStand(str, enum.Enum):
     VENDIDO = "vendido"
 
 
-class FaseOperacion(str, enum.Enum):
+class FaseOperacion(enum.StrEnum):
     """docs/04 «operacion.fase»."""
 
     BLOQUEO = "bloqueo"
@@ -34,7 +35,7 @@ class FaseOperacion(str, enum.Enum):
     CANCELADA = "cancelada"
 
 
-class Origen(str, enum.Enum):
+class Origen(enum.StrEnum):
     """docs/07 «Origen»: web, whatsapp_web, whatsapp, chat, local."""
 
     WEB = "web"
@@ -44,12 +45,12 @@ class Origen(str, enum.Enum):
     LOCAL = "local"
 
 
-class EstadoEmpresa(str, enum.Enum):
+class EstadoEmpresa(enum.StrEnum):
     ACTIVA = "activa"
     DESCARTADA = "descartada"
 
 
-class TipoSeguimiento(str, enum.Enum):
+class TipoSeguimiento(enum.StrEnum):
     INVITACION = "invitacion"
     CONSTANCIA = "constancia"
     PROPUESTA = "propuesta"
@@ -60,13 +61,13 @@ class TipoSeguimiento(str, enum.Enum):
     WHATSAPP = "whatsapp"
 
 
-class Conciliacion(str, enum.Enum):
+class Conciliacion(enum.StrEnum):
     PENDIENTE = "pendiente"
     CONCILIADO = "conciliado"
     OBSERVADO = "observado"
 
 
-class TipoPlantilla(str, enum.Enum):
+class TipoPlantilla(enum.StrEnum):
     CONSTANCIA = "constancia"
     INVITACION_CORREO = "invitacion_correo"
     INVITACION = "invitacion"
@@ -75,20 +76,20 @@ class TipoPlantilla(str, enum.Enum):
     NUTRICION = "nutricion"
 
 
-class EstadoPlantilla(str, enum.Enum):
+class EstadoPlantilla(enum.StrEnum):
     BORRADOR = "borrador"
     PUBLICADA = "publicada"
     ARCHIVADA = "archivada"
 
 
-class TipoEnlace(str, enum.Enum):
+class TipoEnlace(enum.StrEnum):
     QR = "qr"
     CONTRATO_MODELO = "contrato_modelo"
     PROPUESTA = "propuesta"
     CONSTANCIA = "constancia"
 
 
-class EstadoEnvio(str, enum.Enum):
+class EstadoEnvio(enum.StrEnum):
     EN_COLA = "en_cola"
     ENVIADO = "enviado"
     FALLIDO = "fallido"

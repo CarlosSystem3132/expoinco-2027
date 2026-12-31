@@ -1,4 +1,5 @@
 """Esquemas de retenciones y operaciones (RF-14, RF-42, RF-51)."""
+
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -47,7 +48,12 @@ class PeticionIniciarNegociacion(BaseModel):
     stands: list[LineaStand] = Field(min_length=1)
     origen: Origen = Origen.LOCAL
     ejecutivo_id: uuid.UUID | None = None
-    forma_pago: str | None = Field(default=None, max_length=20)
+    forma_pago: str | None = Field(default=None, pattern="^(contado|2_cuotas)$")
+    #: Descuento del ejecutivo, solo porcentajes permitidos por el Admin (docs/07).
+    descuento_pct: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
+    #: Solo el Admin edita el total, con motivo (docs/03 §4, docs/07).
+    total_ajuste: Decimal | None = Field(default=None, ge=0, decimal_places=2)
+    motivo_ajuste: str | None = Field(default=None, max_length=400)
 
 
 class PeticionTransicion(BaseModel):
@@ -93,3 +99,44 @@ class RespuestaOperacion(BaseModel):
     motivo_cierre: str | None = None
     creado_en: datetime
     stands: list[RespuestaLineaStand] = []
+
+
+class LineaStandPublica(BaseModel):
+    """Línea del formulario web: stand con Básico (por defecto) u Oro, o paquete."""
+
+    stand_id: uuid.UUID
+    paquete_id: uuid.UUID | None = None
+
+
+class PeticionReservaWeb(BaseModel):
+    """Formulario de reserva del sitio (docs/05 §1): solicitud con datos de la empresa."""
+
+    empresa: str = Field(min_length=1, max_length=200)  # razón social
+    contacto_nombre: str = Field(min_length=1, max_length=160)
+    contacto_cargo: str | None = Field(default=None, max_length=120)
+    correo: str | None = Field(default=None, max_length=180)
+    rubro: str | None = Field(default=None, max_length=120)
+    pais: str = Field(min_length=1, max_length=80)
+    whatsapp: str = Field(min_length=6, max_length=30)
+    telefono: str | None = Field(default=None, max_length=30)
+    stands: list[LineaStandPublica] = Field(min_length=1)  # sin máximo (docs/07)
+    token_sesion: str | None = Field(default=None, min_length=8, max_length=120)
+    #: Token del captcha Turnstile cuando está activo.
+    turnstile_token: str | None = Field(default=None, max_length=400)
+
+
+class RespuestaReservaWeb(BaseModel):
+    codigo: str
+    operacion_id: str
+    empresa_id: str
+    empresa_creada: bool
+    stands: list[str]
+    estado_web: str
+    total_referencial: str
+    ejecutivo: dict
+    constancia: dict | None = None
+    confirmacion_enviada: bool
+    whatsapp_url: str
+    texto_whatsapp: str
+    #: Si el navegador bloquea la apertura de WhatsApp, la web ofrece este botón (RF-15).
+    texto_boton_abrir_whatsapp: str = "Abrir WhatsApp"

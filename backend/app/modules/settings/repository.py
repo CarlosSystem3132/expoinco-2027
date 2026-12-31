@@ -1,4 +1,5 @@
 """Acceso a datos de evento y configuración."""
+
 import uuid
 
 from sqlalchemy import select

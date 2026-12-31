@@ -1,4 +1,5 @@
 """Esquemas Pydantic de acceso y sesión."""
+
 import uuid
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field

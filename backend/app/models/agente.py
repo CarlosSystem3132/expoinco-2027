@@ -1,4 +1,5 @@
 """Perfiles y acciones de los agentes de IA, y auditoría (docs/04, docs/08). Fase B5."""
+
 import uuid
 from datetime import datetime
 
@@ -51,9 +52,7 @@ class AccionAgente(BaseModel):
     """Toda acción de un agente es idempotente y queda auditada (RNF-11)."""
 
     __tablename__ = "accion_agente"
-    __table_args__ = (
-        UniqueConstraint("clave_idempotencia", name="uq_accion_agente_idempotencia"),
-    )
+    __table_args__ = (UniqueConstraint("clave_idempotencia", name="uq_accion_agente_idempotencia"),)
 
     ejecutivo_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("usuario.id", ondelete="CASCADE"), nullable=True

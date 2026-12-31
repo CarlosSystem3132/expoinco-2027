@@ -1,4 +1,5 @@
 """Configuración por variables de entorno. Ningún secreto se escribe en el código (AGENTS.md)."""
+
 from functools import lru_cache
 
 from pydantic import field_validator
@@ -76,9 +77,7 @@ class Settings(BaseSettings):
                 if not valor:
                     faltan.append(nombre)
         if faltan:
-            raise RuntimeError(
-                "Faltan variables de entorno obligatorias: " + ", ".join(faltan)
-            )
+            raise RuntimeError("Faltan variables de entorno obligatorias: " + ", ".join(faltan))
 
 
 @lru_cache

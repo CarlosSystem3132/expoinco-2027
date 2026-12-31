@@ -114,6 +114,10 @@ Estos se entregan como variables de entorno al desplegar. Bloquean el cierre de 
 
 Ninguna. P1 a P6 fueron respondidas el 2026-12-30 (sección 3 bis).
 
+## 6 ter. Autorización del propietario (2026-12-30, tarde)
+
+El propietario autoriza el arranque de **B2 Cartera y ventas** sin esperar a la ejecución de la prueba de concurrencia de B1 contra PostgreSQL, que queda como pendiente suyo (`docs/11` §12). Todo lo demás del orden de `docs/10` se mantiene.
+
 ## 6 bis. Correcciones ejecutadas en el sitio web (2026-12-30, autorizadas por P1, P4 y P6)
 
 | Archivo | Cambio | Documento que lo respalda |

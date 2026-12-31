@@ -1,4 +1,5 @@
 """Acceso a datos de usuarios."""
+
 import uuid
 
 from sqlalchemy import func, select
@@ -21,7 +22,9 @@ async def listar(
         consulta = consulta.where(Usuario.rol == rol)
     if estado:
         consulta = consulta.where(Usuario.estado == estado)
-    return list((await db.scalars(consulta.limit(min(limite, 200)).offset(max(desplazamiento, 0)))).all())
+    return list(
+        (await db.scalars(consulta.limit(min(limite, 200)).offset(max(desplazamiento, 0)))).all()
+    )
 
 
 async def contar(db: AsyncSession, *, rol: Rol | None = None) -> int:

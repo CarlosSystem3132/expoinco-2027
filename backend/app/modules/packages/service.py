@@ -1,4 +1,5 @@
 """Paquetes Básico, Oro, Platino y Diamante. Los edita el Admin (RF-05, docs/11 §11.4)."""
+
 import uuid
 
 from sqlalchemy.exc import IntegrityError
@@ -23,7 +24,17 @@ def _reemplazar_beneficios(paquete: Paquete, beneficios) -> None:
         )
 
 
-async def crear_paquete(db: AsyncSession, *, datos, actor: Usuario, evento_id: uuid.UUID) -> Paquete:
+async def _recargar(db: AsyncSession, paquete_id: uuid.UUID) -> Paquete:
+    """Recarga el paquete con sus beneficios: en asíncrono no se cargan solos."""
+    paquete = await repository.buscar(db, paquete_id)
+    if paquete is None:  # pragma: no cover - acaba de escribirse en esta transacción
+        raise error_no_encontrado("Paquete")
+    return paquete
+
+
+async def crear_paquete(
+    db: AsyncSession, *, datos, actor: Usuario, evento_id: uuid.UUID
+) -> Paquete:
     if await repository.buscar_por_nombre(db, evento_id=evento_id, nombre=datos.nombre):
         raise error_conflicto("paquete_duplicado", f"Ya existe el paquete {datos.nombre}.")
 
@@ -43,17 +54,25 @@ async def crear_paquete(db: AsyncSession, *, datos, actor: Usuario, evento_id: u
         await db.flush()
     except IntegrityError:
         await db.rollback()
-        raise error_conflicto("paquete_duplicado", f"Ya existe el paquete {datos.nombre}.") from None
+        raise error_conflicto(
+            "paquete_duplicado", f"Ya existe el paquete {datos.nombre}."
+        ) from None
     auditoria.anotar(
-        db, actor=actor, accion="crear_paquete", entidad="paquete", entidad_id=paquete.id,
-        despues=paquete, evento_id=evento_id,
+        db,
+        actor=actor,
+        accion="crear_paquete",
+        entidad="paquete",
+        entidad_id=paquete.id,
+        despues=paquete,
+        evento_id=evento_id,
     )
     await db.commit()
-    # Se recarga con los beneficios: en asíncrono las relaciones no se cargan solas.
-    return await repository.buscar(db, paquete.id)
+    return await _recargar(db, paquete.id)
 
 
-async def editar_paquete(db: AsyncSession, *, paquete_id: uuid.UUID, datos, actor: Usuario) -> Paquete:
+async def editar_paquete(
+    db: AsyncSession, *, paquete_id: uuid.UUID, datos, actor: Usuario
+) -> Paquete:
     paquete = await repository.buscar(db, paquete_id)
     if paquete is None:
         raise error_no_encontrado("Paquete")
@@ -66,11 +85,16 @@ async def editar_paquete(db: AsyncSession, *, paquete_id: uuid.UUID, datos, acto
     if beneficios is not None:
         _reemplazar_beneficios(paquete, beneficios)
     auditoria.anotar(
-        db, actor=actor, accion="editar_paquete", entidad="paquete", entidad_id=paquete.id,
-        antes=antes, despues=paquete,
+        db,
+        actor=actor,
+        accion="editar_paquete",
+        entidad="paquete",
+        entidad_id=paquete.id,
+        antes=antes,
+        despues=paquete,
     )
     await db.commit()
-    return await repository.buscar(db, paquete_id)
+    return await _recargar(db, paquete_id)
 
 
 async def desactivar_paquete(db: AsyncSession, *, paquete_id: uuid.UUID, actor: Usuario) -> Paquete:
@@ -81,11 +105,16 @@ async def desactivar_paquete(db: AsyncSession, *, paquete_id: uuid.UUID, actor: 
     antes = auditoria.instantanea(paquete)
     paquete.activo = False
     auditoria.anotar(
-        db, actor=actor, accion="desactivar_paquete", entidad="paquete", entidad_id=paquete.id,
-        antes=antes, despues=paquete,
+        db,
+        actor=actor,
+        accion="desactivar_paquete",
+        entidad="paquete",
+        entidad_id=paquete.id,
+        antes=antes,
+        despues=paquete,
     )
     await db.commit()
-    return await repository.buscar(db, paquete_id)
+    return await _recargar(db, paquete_id)
 
 
 async def eliminar_paquete(db: AsyncSession, *, paquete_id: uuid.UUID, actor: Usuario) -> None:
@@ -101,7 +130,11 @@ async def eliminar_paquete(db: AsyncSession, *, paquete_id: uuid.UUID, actor: Us
     antes = auditoria.instantanea(paquete)
     await db.delete(paquete)
     auditoria.anotar(
-        db, actor=actor, accion="eliminar_paquete", entidad="paquete", entidad_id=paquete_id,
+        db,
+        actor=actor,
+        accion="eliminar_paquete",
+        entidad="paquete",
+        entidad_id=paquete_id,
         antes=antes,
     )
     await db.commit()
@@ -113,7 +146,10 @@ async def reordenar(db: AsyncSession, *, orden: list[uuid.UUID], actor: Usuario)
         if paquete is not None:
             paquete.orden = posicion
     auditoria.anotar(
-        db, actor=actor, accion="reordenar_paquetes", entidad="paquete",
+        db,
+        actor=actor,
+        accion="reordenar_paquetes",
+        entidad="paquete",
         despues={"orden": [str(x) for x in orden]},
     )
     await db.commit()

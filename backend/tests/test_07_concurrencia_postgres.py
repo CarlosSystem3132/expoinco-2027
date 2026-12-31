@@ -3,8 +3,10 @@
 Solo se ejecuta contra PostgreSQL, que es el motor de producción. Con SQLite la prueba se
 omite, porque ese motor no tiene bloqueo de fila y la simultaneidad no es real.
 """
+
 import asyncio
 import os
+import uuid
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -22,16 +24,19 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-async def test_dos_reservas_simultaneas_del_mismo_stand_y_solo_gana_una(
-    engine, db, evento, stands
-):
+async def test_dos_reservas_simultaneas_del_mismo_stand_y_solo_gana_una(engine, db, evento, stands):
     """Criterio de aceptación de B1: «Reservas simultáneas: gana una»."""
     empresas = []
     for n in range(2):
         empresa = Empresa(
-            evento_id=evento.id, razon_social=f"Concurrente {n}", correo=f"c{n}@x.bo",
-            correo_normalizado=f"c{n}@x.bo", whatsapp=f"+5917400000{n}",
-            whatsapp_normalizado=f"+5917400000{n}", pais="Bolivia", origen=Origen.WEB,
+            evento_id=evento.id,
+            razon_social=f"Concurrente {n}",
+            correo=f"c{n}@x.bo",
+            correo_normalizado=f"c{n}@x.bo",
+            whatsapp=f"+5917400000{n}",
+            whatsapp_normalizado=f"+5917400000{n}",
+            pais="Bolivia",
+            origen=Origen.WEB,
         )
         db.add(empresa)
         empresas.append(empresa)
@@ -43,7 +48,7 @@ async def test_dos_reservas_simultaneas_del_mismo_stand_y_solo_gana_una(
     llegadas = 0
     cerrojo = asyncio.Lock()
 
-    async def reservar(empresa_id: int) -> str:
+    async def reservar(empresa_id: uuid.UUID) -> str:
         nonlocal llegadas
         async with fabrica() as sesion:
             evento_local = await sesion.get(Evento, evento_id)
@@ -72,3 +77,18 @@ async def test_dos_reservas_simultaneas_del_mismo_stand_y_solo_gana_una(
 
     assert resultados.count("gano") == 1, f"resultados: {resultados}"
     assert sum(1 for r in resultados if r.startswith("conflicto")) == 1
+
+    # El stand queda Bloqueado y con una sola línea activa: ganó exactamente una reserva.
+    from sqlalchemy import func, select
+
+    from app.models.enums import EstadoStand
+    from app.models.operaciones import OperacionStand
+
+    await db.refresh(stands[0])
+    assert stands[0].estado == EstadoStand.BLOQUEADO
+    activas = await db.scalar(
+        select(func.count())
+        .select_from(OperacionStand)
+        .where(OperacionStand.stand_id == stands[0].id, OperacionStand.activo.is_(True))
+    )
+    assert activas == 1

@@ -2,6 +2,7 @@
 
 Única que escribe en la base de datos. Prefijo /v1. Interfaz y mensajes en español.
 """
+
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
@@ -25,11 +26,26 @@ from app.core.observabilidad import iniciar_observabilidad
 from app.core.registro import configurar_registro, obtener_logger
 from app.modules.audit.router import router as auditoria_router
 from app.modules.auth.router import router as auth_router
+from app.modules.chat.router import router as chat_router
+from app.modules.companies.router import router as companies_router
+from app.modules.documents.archivos_router import router as archivos_router
+from app.modules.documents.router import router as documents_router
+from app.modules.faq.router import router as faq_router
+from app.modules.imports.router import router as imports_router
 from app.modules.internal.router import router as internal_router
+from app.modules.leads.router import router as leads_router
+from app.modules.llm_router.router import router as llm_router_router
+from app.modules.notifications.router import router as notifications_router
+from app.modules.outbound.router import router as outbound_router
 from app.modules.packages.router import router as packages_router
+from app.modules.pricing.router import router as pricing_router
+from app.modules.reports.router import router as reports_router
+from app.modules.reservations.pagos_router import router as pagos_router
 from app.modules.reservations.router import router as reservations_router
+from app.modules.settings.cuentas_router import router as cuentas_router
 from app.modules.settings.router import router as settings_router
 from app.modules.stands.router import router as stands_router
+from app.modules.templates.router import router as templates_router
 from app.modules.users.router import router as users_router
 
 log = obtener_logger("expoinco")
@@ -86,8 +102,25 @@ def crear_app() -> FastAPI:
         users_router,
         stands_router,
         packages_router,
+        # imports antes que companies: /empresas/modelo-csv y /empresas/exportar deben
+        # declararse antes que /empresas/{empresa_id} para no capturarse como UUID.
+        imports_router,
+        companies_router,
+        pricing_router,
         reservations_router,
+        pagos_router,
         settings_router,
+        cuentas_router,
+        templates_router,
+        documents_router,
+        archivos_router,
+        outbound_router,
+        leads_router,
+        faq_router,
+        chat_router,
+        notifications_router,
+        reports_router,
+        llm_router_router,
         auditoria_router,
         internal_router,
     ):

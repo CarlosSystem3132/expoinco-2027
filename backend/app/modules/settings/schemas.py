@@ -1,4 +1,5 @@
 """Esquemas de configuración y evento (RF-11)."""
+
 import uuid
 from datetime import date
 from typing import Any

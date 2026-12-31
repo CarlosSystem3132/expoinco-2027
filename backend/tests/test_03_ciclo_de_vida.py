@@ -1,29 +1,16 @@
 """Ciclo de vida completo de un stand por la API, con permisos de rol (docs/07)."""
-import uuid
 
 import pytest
 
 from app.core.errors import APIError
-from app.models.empresas import Empresa
 from app.models.enums import EstadoStand, FaseOperacion, Origen
 from app.modules.reservations import schemas, service
 from app.modules.reservations.states import Actor, Disparador
-
-
-async def _empresa(db, evento, n=1):
-    empresa = Empresa(
-        evento_id=evento.id, razon_social=f"Constructora {n} S.R.L.",
-        correo=f"compras{n}@constructora.com", correo_normalizado=f"compras{n}@constructora.com",
-        whatsapp=f"+5917100000{n}", whatsapp_normalizado=f"+5917100000{n}",
-        pais="Bolivia", origen=Origen.LOCAL,
-    )
-    db.add(empresa)
-    await db.commit()
-    return empresa
+from tests.conftest import crear_empresa
 
 
 async def test_venta_desde_el_plano_y_cierre_en_dos_pasos(db, evento, stands, ejecutivo, paquetes):
-    empresa = _empresa(db, evento)
+    empresa = await crear_empresa(db, evento)
     operacion = await service.iniciar_negociacion(
         db,
         datos=schemas.PeticionIniciarNegociacion(
@@ -62,7 +49,7 @@ async def test_negociacion_vencida_vuelve_a_bloqueado(db, evento, stands, ejecut
 
     from app.core.security import ahora
 
-    empresa = _empresa(db, evento, 2)
+    empresa = await crear_empresa(db, evento, 2)
     operacion = await service.iniciar_negociacion(
         db,
         datos=schemas.PeticionIniciarNegociacion(
@@ -93,7 +80,7 @@ async def test_el_bloqueo_no_vence_nunca(db, evento, stands, paquetes):
 
     from app.core.security import ahora
 
-    empresa = _empresa(db, evento, 3)
+    empresa = await crear_empresa(db, evento, 3)
     operacion = await service.confirmar_reserva(
         db,
         datos=schemas.PeticionConfirmarReserva(
@@ -113,7 +100,7 @@ async def test_el_bloqueo_no_vence_nunca(db, evento, stands, paquetes):
 
 
 async def test_liberar_un_bloqueo_lo_devuelve_a_disponible(db, evento, stands, ejecutivo, paquetes):
-    empresa = _empresa(db, evento, 4)
+    empresa = await crear_empresa(db, evento, 4)
     operacion = await service.confirmar_reserva(
         db,
         datos=schemas.PeticionConfirmarReserva(
@@ -132,7 +119,7 @@ async def test_liberar_un_bloqueo_lo_devuelve_a_disponible(db, evento, stands, e
 
 
 async def test_el_ejecutivo_solo_extiende_una_vez(db, evento, stands, ejecutivo, paquetes):
-    empresa = _empresa(db, evento, 5)
+    empresa = await crear_empresa(db, evento, 5)
     operacion = await service.iniciar_negociacion(
         db,
         datos=schemas.PeticionIniciarNegociacion(
@@ -151,7 +138,7 @@ async def test_el_ejecutivo_solo_extiende_una_vez(db, evento, stands, ejecutivo,
 
 
 async def test_el_admin_extiende_las_que_requiera_con_motivo(db, evento, stands, admin, paquetes):
-    empresa = _empresa(db, evento, 6)
+    empresa = await crear_empresa(db, evento, 6)
     operacion = await service.iniciar_negociacion(
         db,
         datos=schemas.PeticionIniciarNegociacion(
@@ -172,8 +159,10 @@ async def test_el_admin_extiende_las_que_requiera_con_motivo(db, evento, stands,
     assert operacion.extensiones == 3
 
 
-async def test_el_ejecutivo_no_opera_cartera_ajena(db, evento, stands, ejecutivo, otro_ejecutivo, paquetes):
-    empresa = _empresa(db, evento, 7)
+async def test_el_ejecutivo_no_opera_cartera_ajena(
+    db, evento, stands, ejecutivo, otro_ejecutivo, paquetes
+):
+    empresa = await crear_empresa(db, evento, 7)
     operacion = await service.iniciar_negociacion(
         db,
         datos=schemas.PeticionIniciarNegociacion(
@@ -191,8 +180,10 @@ async def test_el_ejecutivo_no_opera_cartera_ajena(db, evento, stands, ejecutivo
     assert e.value.status_code == 403
 
 
-async def test_solo_el_admin_cancela_una_venta_con_pagos(db, evento, stands, ejecutivo, admin, paquetes):
-    empresa = _empresa(db, evento, 8)
+async def test_solo_el_admin_cancela_una_venta_con_pagos(
+    db, evento, stands, ejecutivo, admin, paquetes
+):
+    empresa = await crear_empresa(db, evento, 8)
     operacion = await service.iniciar_negociacion(
         db,
         datos=schemas.PeticionIniciarNegociacion(
@@ -208,16 +199,20 @@ async def test_solo_el_admin_cancela_una_venta_con_pagos(db, evento, stands, eje
     )
     with pytest.raises(APIError) as e:
         await service.aplicar_transicion(
-            db, operacion_id=operacion.id,
+            db,
+            operacion_id=operacion.id,
             disparador=Disparador.CANCELACION_CON_DEVOLUCION,
-            usuario=ejecutivo, motivo="quiero cancelar",
+            usuario=ejecutivo,
+            motivo="quiero cancelar",
         )
     assert e.value.status_code == 403
 
     operacion = await service.aplicar_transicion(
-        db, operacion_id=operacion.id,
+        db,
+        operacion_id=operacion.id,
         disparador=Disparador.CANCELACION_CON_DEVOLUCION,
-        usuario=admin, motivo="Devolución total acordada",
+        usuario=admin,
+        motivo="Devolución total acordada",
     )
     await db.refresh(stands[1])
     assert stands[1].estado == EstadoStand.DISPONIBLE

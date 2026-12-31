@@ -1,8 +1,9 @@
 """Contraseñas con Argon2id y sesiones JWT revocables (RNF-03, docs/06)."""
+
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -17,7 +18,14 @@ _ph = PasswordHasher()  # Argon2id por defecto en argon2-cffi
 
 def ahora() -> datetime:
     """Todas las fechas se guardan en UTC (AGENTS.md)."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
+
+
+def vencida(expira: datetime) -> bool:
+    """True si la fecha ya pasó. SQLite devuelve fechas sin zona: se normalizan a UTC."""
+    if expira.tzinfo is None:
+        expira = expira.replace(tzinfo=UTC)
+    return expira <= ahora()
 
 
 def hash_password(password: str) -> str:
@@ -71,10 +79,10 @@ def decodificar_access_token(token: str) -> dict[str, Any]:
     s = get_settings()
     try:
         carga = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algoritmo])
-    except jwt.ExpiredSignatureError:
-        raise error_no_autenticado("La sesión expiró.")
-    except jwt.PyJWTError:
-        raise error_no_autenticado("Credenciales inválidas.")
+    except jwt.ExpiredSignatureError as error:
+        raise error_no_autenticado("La sesión expiró.") from error
+    except jwt.PyJWTError as error:
+        raise error_no_autenticado("Credenciales inválidas.") from error
     if carga.get("tipo") != "access":
         raise error_no_autenticado("Tipo de token inválido.")
     return carga

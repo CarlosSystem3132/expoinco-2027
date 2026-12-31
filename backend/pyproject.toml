@@ -13,6 +13,10 @@ exclude = ["migrations/versions"]
 select = ["E", "F", "I", "UP", "B", "C4", "SIM", "RUF"]
 ignore = ["B008"]  # Depends() en argumentos por defecto es el patrón de FastAPI
 
+[tool.ruff.lint.per-file-ignores]
+# La tabla de estados transcrita de docs/07 no admite saltos de línea.
+"app/modules/reservations/states.py" = ["E501"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
 
@@ -21,7 +25,6 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 warn_unused_configs = true
 no_implicit_optional = true
-plugins_strict = true
 exclude = ["migrations/versions"]
 
 [[tool.mypy.overrides]]

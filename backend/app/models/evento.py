@@ -1,12 +1,13 @@
 """Evento y configuración general (docs/04)."""
+
 import uuid
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import BaseModel, pk_uuid
+from app.models.base import BaseModel
 
 
 class Evento(BaseModel):
@@ -27,7 +28,7 @@ class Configuracion(BaseModel):
     __table_args__ = (UniqueConstraint("clave", name="uq_configuracion_clave"),)
 
     clave: Mapped[str] = mapped_column(String(120), nullable=False)
-    valor: Mapped[Any] = mapped_column(nullable=False)
+    valor: Mapped[Any] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     evento_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("evento.id", ondelete="SET NULL"), nullable=True

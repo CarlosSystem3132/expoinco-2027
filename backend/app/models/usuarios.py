@@ -1,4 +1,5 @@
 """Usuarios y sesiones revocables (docs/04, RF-08, RF-18, RNF-03)."""
+
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -6,7 +7,7 @@ from decimal import Decimal
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import BaseModel, pk_uuid
+from app.models.base import BaseModel, columna_enum
 from app.models.enums import EstadoUsuario, Rol
 
 
@@ -14,7 +15,7 @@ class Usuario(BaseModel):
     __tablename__ = "usuario"
     __table_args__ = (UniqueConstraint("correo", name="uq_usuario_correo"),)
 
-    rol: Mapped[Rol] = mapped_column(nullable=False)
+    rol: Mapped[Rol] = columna_enum(Rol)
     correo: Mapped[str] = mapped_column(String(180), nullable=False)
     hash: Mapped[str] = mapped_column(String(255), nullable=False)
     whatsapp: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -25,9 +26,7 @@ class Usuario(BaseModel):
     experiencia: Mapped[str | None] = mapped_column(String(500))
     meta_monto: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     meta_ventas: Mapped[int | None] = mapped_column()
-    estado: Mapped[EstadoUsuario] = mapped_column(
-        nullable=False, default=EstadoUsuario.ACTIVO
-    )
+    estado: Mapped[EstadoUsuario] = columna_enum(EstadoUsuario, default=EstadoUsuario.ACTIVO)
     debe_cambiar_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ultima_conexion: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     evento_id: Mapped[uuid.UUID | None] = mapped_column(

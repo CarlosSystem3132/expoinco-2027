@@ -16,6 +16,7 @@ corresponde a una regla comprobable. Si docs/07 cambia, cambia esta tabla y sus 
 | Reservado | Pago del saldo | Ejecutivo, Admin | Vendido |
 | Reservado, Vendido | Cancelación con motivo y devolución | Admin | Disponible |
 """
+
 import enum
 from dataclasses import dataclass
 
@@ -23,7 +24,7 @@ from app.core.errors import APIError, error_prohibido
 from app.models.enums import EstadoStand
 
 
-class Actor(str, enum.Enum):
+class Actor(enum.StrEnum):
     """Quién provoca el cambio. «Sistema» es la tarea programada de vencimientos."""
 
     EMPRESA = "empresa"
@@ -33,7 +34,7 @@ class Actor(str, enum.Enum):
     SISTEMA = "sistema"
 
 
-class Disparador(str, enum.Enum):
+class Disparador(enum.StrEnum):
     CONFIRMAR_RESERVA = "confirmar_reserva"
     INICIAR_VENTA = "iniciar_venta"
     ELEGIR_PAGO_CHATBOT = "elegir_pago_chatbot"
@@ -73,32 +74,81 @@ D, B, N, R, V = (
 
 #: Las diez filas de docs/07, sin añadir ni quitar ninguna.
 TRANSICIONES: tuple[ReglaTransicion, ...] = (
-    _r(D, B, Disparador.CONFIRMAR_RESERVA, {Actor.EMPRESA, Actor.CHATBOT},
-       descripcion="Confirmar reserva web o ChatBot"),
-    _r(D, N, Disparador.INICIAR_VENTA, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Iniciar venta"),
-    _r(B, N, Disparador.ELEGIR_PAGO_CHATBOT, {Actor.CHATBOT, Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Elegir pago en el ChatBot"),
-    _r(B, N, Disparador.INICIO_MANUAL, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Inicio manual de la venta"),
-    _r(B, D, Disparador.LIBERACION, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Liberación del bloqueo"),
-    _r(B, D, Disparador.CANCELACION, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Cancelación del bloqueo"),
-    _r(N, R, Disparador.PRIMERA_CUOTA, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Primera cuota pagada"),
-    _r(N, V, Disparador.PAGO_COMPLETO, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Pago completo"),
-    _r(N, B, Disparador.VENCIMIENTO, {Actor.SISTEMA},
-       descripcion="La negociación venció y vuelve a Bloqueado"),
-    _r(N, D, Disparador.CANCELACION, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Cancelación de la negociación"),
-    _r(R, V, Disparador.PAGO_SALDO, {Actor.EJECUTIVO, Actor.ADMIN},
-       descripcion="Pago del saldo"),
-    _r(R, D, Disparador.CANCELACION_CON_DEVOLUCION, {Actor.ADMIN}, requiere_motivo=True,
-       descripcion="Cancelación con motivo y devolución"),
-    _r(V, D, Disparador.CANCELACION_CON_DEVOLUCION, {Actor.ADMIN}, requiere_motivo=True,
-       descripcion="Cancelación con motivo y devolución"),
+    _r(
+        D,
+        B,
+        Disparador.CONFIRMAR_RESERVA,
+        {Actor.EMPRESA, Actor.CHATBOT},
+        descripcion="Confirmar reserva web o ChatBot",
+    ),
+    _r(D, N, Disparador.INICIAR_VENTA, {Actor.EJECUTIVO, Actor.ADMIN}, descripcion="Iniciar venta"),
+    _r(
+        B,
+        N,
+        Disparador.ELEGIR_PAGO_CHATBOT,
+        {Actor.CHATBOT, Actor.EJECUTIVO, Actor.ADMIN},
+        descripcion="Elegir pago en el ChatBot",
+    ),
+    _r(
+        B,
+        N,
+        Disparador.INICIO_MANUAL,
+        {Actor.EJECUTIVO, Actor.ADMIN},
+        descripcion="Inicio manual de la venta",
+    ),
+    _r(
+        B,
+        D,
+        Disparador.LIBERACION,
+        {Actor.EJECUTIVO, Actor.ADMIN},
+        descripcion="Liberación del bloqueo",
+    ),
+    _r(
+        B,
+        D,
+        Disparador.CANCELACION,
+        {Actor.EJECUTIVO, Actor.ADMIN},
+        descripcion="Cancelación del bloqueo",
+    ),
+    _r(
+        N,
+        R,
+        Disparador.PRIMERA_CUOTA,
+        {Actor.EJECUTIVO, Actor.ADMIN},
+        descripcion="Primera cuota pagada",
+    ),
+    _r(N, V, Disparador.PAGO_COMPLETO, {Actor.EJECUTIVO, Actor.ADMIN}, descripcion="Pago completo"),
+    _r(
+        N,
+        B,
+        Disparador.VENCIMIENTO,
+        {Actor.SISTEMA},
+        descripcion="La negociación venció y vuelve a Bloqueado",
+    ),
+    _r(
+        N,
+        D,
+        Disparador.CANCELACION,
+        {Actor.EJECUTIVO, Actor.ADMIN},
+        descripcion="Cancelación de la negociación",
+    ),
+    _r(R, V, Disparador.PAGO_SALDO, {Actor.EJECUTIVO, Actor.ADMIN}, descripcion="Pago del saldo"),
+    _r(
+        R,
+        D,
+        Disparador.CANCELACION_CON_DEVOLUCION,
+        {Actor.ADMIN},
+        requiere_motivo=True,
+        descripcion="Cancelación con motivo y devolución",
+    ),
+    _r(
+        V,
+        D,
+        Disparador.CANCELACION_CON_DEVOLUCION,
+        {Actor.ADMIN},
+        requiere_motivo=True,
+        descripcion="Cancelación con motivo y devolución",
+    ),
 )
 
 
@@ -132,9 +182,7 @@ def validar_transicion(
     regla = buscar_regla(desde, hacia, disparador)
 
     if regla is None:
-        permitidas = [
-            f"{r.disparador.value} -> {r.hacia.value}" for r in transiciones_desde(desde)
-        ]
+        permitidas = [f"{r.disparador.value} -> {r.hacia.value}" for r in transiciones_desde(desde)]
         raise APIError(
             "transicion_no_permitida",
             f"Un stand en «{desde.value}» no puede pasar a «{hacia.value}» por "

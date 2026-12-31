@@ -1,4 +1,5 @@
 """Normalización de teléfonos a E.164 con la librería phonenumbers (docs/04 «Restricciones»)."""
+
 import phonenumbers
 
 from app.core.errors import APIError
@@ -17,8 +18,9 @@ def normalizar_whatsapp(valor: str, region: str = REGION_POR_DEFECTO) -> str:
     try:
         numero = phonenumbers.parse(valor, region)
     except phonenumbers.NumberParseException as error:
-        raise APIError("telefono_invalido", "El número de WhatsApp no es válido.", 422,
-                       {"motivo": str(error)}) from error
+        raise APIError(
+            "telefono_invalido", "El número de WhatsApp no es válido.", 422, {"motivo": str(error)}
+        ) from error
 
     if not phonenumbers.is_possible_number(numero) or not phonenumbers.is_valid_number(numero):
         raise APIError(

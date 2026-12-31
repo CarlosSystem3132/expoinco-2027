@@ -1,10 +1,11 @@
 """Cartera de empresas, contactos y seguimiento (docs/04). El desarrollo es de la fase B2."""
+
 import uuid
 
 from sqlalchemy import Boolean, ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import BaseModel
+from app.models.base import BaseModel, columna_enum
 from app.models.enums import EstadoEmpresa, Origen, TipoSeguimiento
 
 
@@ -51,8 +52,8 @@ class Empresa(BaseModel):
     propietario_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("usuario.id", ondelete="SET NULL"), nullable=True
     )
-    origen: Mapped[Origen] = mapped_column(nullable=False)
-    estado: Mapped[EstadoEmpresa] = mapped_column(nullable=False, default=EstadoEmpresa.ACTIVA)
+    origen: Mapped[Origen] = columna_enum(Origen)
+    estado: Mapped[EstadoEmpresa] = columna_enum(EstadoEmpresa, default=EstadoEmpresa.ACTIVA)
     motivo_descarte: Mapped[str | None] = mapped_column(String(400))
 
     contactos: Mapped[list["Contacto"]] = relationship(
@@ -87,7 +88,7 @@ class Seguimiento(BaseModel):
     empresa_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("empresa.id", ondelete="CASCADE"), nullable=False
     )
-    tipo: Mapped[TipoSeguimiento] = mapped_column(nullable=False)
+    tipo: Mapped[TipoSeguimiento] = columna_enum(TipoSeguimiento)
     resultado: Mapped[str | None] = mapped_column(String(300))
     actor_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("usuario.id", ondelete="SET NULL"), nullable=True

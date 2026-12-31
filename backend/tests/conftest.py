@@ -5,6 +5,7 @@ memoria con aiosqlite: los índices únicos parciales están declarados para los
 de modo que las reglas de docs/07 se comprueban igual. La prueba de concurrencia real
 necesita PostgreSQL y se omite si la base no lo es.
 """
+
 import os
 from datetime import date
 from decimal import Decimal
@@ -19,13 +20,13 @@ os.environ.setdefault("ENTORNO", "prueba")
 os.environ.setdefault("SECRETO_TAREAS", "secreto-tareas-de-pruebas")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite://")
 
-from app.core.db import Base, get_db  # noqa: E402
-from app.core.security import hash_password  # noqa: E402
-from app.main import crear_app  # noqa: E402
-from app.models.catalogo import Paquete, PaqueteBeneficio, Stand  # noqa: E402
-from app.models.enums import EstadoStand, EstadoUsuario, Rol  # noqa: E402
-from app.models.evento import Evento  # noqa: E402
-from app.models.usuarios import Usuario  # noqa: E402
+from app.core.db import Base, get_db
+from app.core.security import hash_password
+from app.main import crear_app
+from app.models.catalogo import Paquete, PaqueteBeneficio, Stand
+from app.models.enums import EstadoStand, EstadoUsuario, Origen, Rol
+from app.models.evento import Evento
+from app.models.usuarios import Usuario
 
 URL_PRUEBAS = os.environ.get("DATABASE_URL_TEST", "sqlite+aiosqlite://")
 
@@ -33,9 +34,7 @@ URL_PRUEBAS = os.environ.get("DATABASE_URL_TEST", "sqlite+aiosqlite://")
 @pytest_asyncio.fixture
 async def engine():
     if URL_PRUEBAS.startswith("sqlite"):
-        motor = create_async_engine(
-            "sqlite+aiosqlite://", poolclass=StaticPool, future=True
-        )
+        motor = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, future=True)
     else:
         motor = create_async_engine(URL_PRUEBAS, future=True)
     async with motor.begin() as conexion:
@@ -53,6 +52,7 @@ async def db(engine) -> AsyncSession:
         yield sesion
     # Se vacían todas las tablas entre pruebas para que sean independientes.
     async with engine.begin() as conexion:
+
         def _vacias(sync_conn):
             for tabla in reversed(Base.metadata.sorted_tables):
                 sync_conn.execute(tabla.delete())
@@ -93,22 +93,20 @@ async def _crear_usuario(db, evento, correo, rol, whatsapp, nombre):
 
 @pytest_asyncio.fixture
 async def admin(db, evento):
-    return await _crear_usuario(
-        db, evento, "admin@pruebas.local", Rol.ADMIN, "+59170000001", "Admin"
-    )
+    return await _crear_usuario(db, evento, "admin@pruebas.com", Rol.ADMIN, "+59170000001", "Admin")
 
 
 @pytest_asyncio.fixture
 async def ejecutivo(db, evento):
     return await _crear_usuario(
-        db, evento, "ejecutivo1@pruebas.local", Rol.EJECUTIVO, "+59170000002", "Ejecutivo Uno"
+        db, evento, "ejecutivo1@pruebas.com", Rol.EJECUTIVO, "+59170000002", "Ejecutivo Uno"
     )
 
 
 @pytest_asyncio.fixture
 async def otro_ejecutivo(db, evento):
     return await _crear_usuario(
-        db, evento, "ejecutivo2@pruebas.local", Rol.EJECUTIVO, "+59170000003", "Ejecutivo Dos"
+        db, evento, "ejecutivo2@pruebas.com", Rol.EJECUTIVO, "+59170000003", "Ejecutivo Dos"
     )
 
 
@@ -178,3 +176,25 @@ async def cabeceras(cliente: AsyncClient, correo: str, password: str = "Password
     respuesta = await cliente.post("/v1/auth/login", json={"correo": correo, "password": password})
     assert respuesta.status_code == 200, respuesta.text
     return {"Authorization": f"Bearer {respuesta.json()['access_token']}"}
+
+
+async def crear_empresa(db, evento, n: int = 1):
+    """Empresa de prueba real: la clave foránea de la operación lo exige.
+
+    Compartida por todas las pruebas que necesitan cartera (antes estaba duplicada).
+    """
+    from app.models.empresas import Empresa
+
+    empresa = Empresa(
+        evento_id=evento.id,
+        razon_social=f"Empresa de prueba {n} S.R.L.",
+        correo=f"compras{n}@empresa-pruebas.com",
+        correo_normalizado=f"compras{n}@empresa-pruebas.com",
+        whatsapp=f"+59171000{n:03d}",
+        whatsapp_normalizado=f"+59171000{n:03d}",
+        pais="Bolivia",
+        origen=Origen.WEB,
+    )
+    db.add(empresa)
+    await db.commit()
+    return empresa

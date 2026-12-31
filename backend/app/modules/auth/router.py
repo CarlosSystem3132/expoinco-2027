@@ -1,4 +1,5 @@
 """Rutas de acceso. Prefijo /v1 (docs/06)."""
+
 from fastapi import APIRouter, status
 
 from app.core.deps import DBSesion, UsuarioActual

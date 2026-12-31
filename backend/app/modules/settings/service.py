@@ -1,4 +1,5 @@
 """Configuración del evento, parámetros y rubros (RF-11)."""
+
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,8 +42,13 @@ async def crear_evento(db: AsyncSession, *, datos, actor: Usuario) -> Evento:
     db.add(evento)
     await db.flush()
     auditoria.anotar(
-        db, actor=actor, accion="crear_evento", entidad="evento", entidad_id=evento.id,
-        despues=evento, evento_id=evento.id,
+        db,
+        actor=actor,
+        accion="crear_evento",
+        entidad="evento",
+        entidad_id=evento.id,
+        despues=evento,
+        evento_id=evento.id,
     )
     await db.commit()
     return evento
@@ -60,8 +66,14 @@ async def guardar_configuracion(db: AsyncSession, *, clave: str, valor, actor: U
         registro.version += 1
     await db.flush()
     auditoria.anotar(
-        db, actor=actor, accion="guardar_configuracion", entidad="configuracion",
-        entidad_id=registro.id, antes=antes, despues=registro, evento_id=evento_id,
+        db,
+        actor=actor,
+        accion="guardar_configuracion",
+        entidad="configuracion",
+        entidad_id=registro.id,
+        antes=antes,
+        despues=registro,
+        evento_id=evento_id,
     )
     await db.commit()
     return registro

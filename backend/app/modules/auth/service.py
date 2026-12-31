@@ -1,4 +1,5 @@
 """Acceso, renovación revocable, cierre de sesión y cambio de contraseña (RF-18, RNF-03)."""
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -9,6 +10,7 @@ from app.core.security import (
     crear_refresh_token,
     hash_password,
     hash_token,
+    vencida,
     verificar_password,
 )
 from app.models.enums import EstadoUsuario
@@ -35,8 +37,11 @@ async def iniciar_sesion(
     access = crear_access_token(usuario.id, usuario.rol.value)
     refresh, hash_refresh, expira = crear_refresh_token()
     repository.crear_sesion(
-        db, usuario_id=usuario.id, hash_refresh=hash_refresh,
-        dispositivo=dispositivo, expira=expira,
+        db,
+        usuario_id=usuario.id,
+        hash_refresh=hash_refresh,
+        dispositivo=dispositivo,
+        expira=expira,
     )
     usuario.ultima_conexion = ahora()
     auditoria.anotar(
@@ -48,7 +53,7 @@ async def iniciar_sesion(
 
 async def renovar(db: AsyncSession, *, refresh_token: str):
     sesion = await repository.buscar_sesion(db, hash_token(refresh_token))
-    if sesion is None or sesion.revocada or sesion.expira <= ahora():
+    if sesion is None or sesion.revocada or vencida(sesion.expira):
         raise error_no_autenticado("La sesión expiró o fue revocada.")
 
     usuario = await repository.buscar_por_id(db, sesion.usuario_id)
@@ -60,8 +65,11 @@ async def renovar(db: AsyncSession, *, refresh_token: str):
     access = crear_access_token(usuario.id, usuario.rol.value)
     refresh, hash_refresh, expira = crear_refresh_token()
     repository.crear_sesion(
-        db, usuario_id=usuario.id, hash_refresh=hash_refresh,
-        dispositivo=sesion.dispositivo, expira=expira,
+        db,
+        usuario_id=usuario.id,
+        hash_refresh=hash_refresh,
+        dispositivo=sesion.dispositivo,
+        expira=expira,
     )
     await db.commit()
     return usuario, access, refresh

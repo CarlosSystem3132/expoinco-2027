@@ -1,4 +1,5 @@
 """Acceso a datos de paquetes. Las relaciones se cargan siempre de forma explícita."""
+
 import uuid
 
 from sqlalchemy import select

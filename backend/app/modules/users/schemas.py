@@ -1,4 +1,5 @@
 """Esquemas de ejecutivos y administradores (RF-08, RF-18)."""
+
 import uuid
 from datetime import datetime
 from decimal import Decimal

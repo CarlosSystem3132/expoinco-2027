@@ -2,6 +2,7 @@
 
 Criterio de aceptación de B1: «todas las transiciones de 07 probadas».
 """
+
 import pytest
 
 from app.core.errors import APIError
@@ -28,16 +29,30 @@ async def test_la_tabla_cubre_las_diez_filas_del_documento():
     assert len(TRANSICIONES) == 13
     pares = {(r.desde, r.hacia) for r in TRANSICIONES}
     assert pares == {
-        (D, B), (D, N), (B, N), (B, D), (N, R), (N, V),
-        (N, B), (N, D), (R, V), (R, D), (V, D),
+        (D, B),
+        (D, N),
+        (B, N),
+        (B, D),
+        (N, R),
+        (N, V),
+        (N, B),
+        (N, D),
+        (R, V),
+        (R, D),
+        (V, D),
     }
 
 
 # --- Disponible -------------------------------------------------------------
 
+
 async def test_disponible_a_bloqueado_por_reserva_web():
-    validar_transicion(desde=D, hacia=B, disparador=Disparador.CONFIRMAR_RESERVA, actor=Actor.EMPRESA)
-    validar_transicion(desde=D, hacia=B, disparador=Disparador.CONFIRMAR_RESERVA, actor=Actor.CHATBOT)
+    validar_transicion(
+        desde=D, hacia=B, disparador=Disparador.CONFIRMAR_RESERVA, actor=Actor.EMPRESA
+    )
+    validar_transicion(
+        desde=D, hacia=B, disparador=Disparador.CONFIRMAR_RESERVA, actor=Actor.CHATBOT
+    )
 
 
 async def test_disponible_a_negociacion_por_venta_del_ejecutivo_y_del_admin():
@@ -47,11 +62,14 @@ async def test_disponible_a_negociacion_por_venta_del_ejecutivo_y_del_admin():
 
 async def test_la_empresa_no_puede_iniciar_una_venta():
     with pytest.raises(APIError) as e:
-        validar_transicion(desde=D, hacia=N, disparador=Disparador.INICIAR_VENTA, actor=Actor.EMPRESA)
+        validar_transicion(
+            desde=D, hacia=N, disparador=Disparador.INICIAR_VENTA, actor=Actor.EMPRESA
+        )
     assert e.value.status_code == 403
 
 
 # --- Bloqueado --------------------------------------------------------------
+
 
 async def test_bloqueado_a_negociacion_por_chatbot_ejecutivo_y_admin():
     for actor in (Actor.CHATBOT, Actor.EJECUTIVO, Actor.ADMIN):
@@ -75,6 +93,7 @@ async def test_el_bloqueo_no_vence_por_si_solo():
 
 
 # --- En negociación ---------------------------------------------------------
+
 
 async def test_negociacion_a_reservado_con_primera_cuota():
     for actor in (Actor.EJECUTIVO, Actor.ADMIN):
@@ -101,6 +120,7 @@ async def test_negociacion_cancelada_vuelve_a_disponible():
 
 # --- Reservado y Vendido ----------------------------------------------------
 
+
 async def test_reservado_a_vendido_con_pago_del_saldo():
     for actor in (Actor.EJECUTIVO, Actor.ADMIN):
         validar_transicion(desde=R, hacia=V, disparador=Disparador.PAGO_SALDO, actor=actor)
@@ -109,30 +129,49 @@ async def test_reservado_a_vendido_con_pago_del_saldo():
 async def test_reservado_y_vendido_a_disponible_solo_el_admin_y_con_motivo():
     for desde in (R, V):
         validar_transicion(
-            desde=desde, hacia=D, disparador=Disparador.CANCELACION_CON_DEVOLUCION,
-            actor=Actor.ADMIN, motivo="Devolución acordada con la empresa",
+            desde=desde,
+            hacia=D,
+            disparador=Disparador.CANCELACION_CON_DEVOLUCION,
+            actor=Actor.ADMIN,
+            motivo="Devolución acordada con la empresa",
         )
         # Sin motivo no se permite
         with pytest.raises(APIError) as e:
             validar_transicion(
-                desde=desde, hacia=D, disparador=Disparador.CANCELACION_CON_DEVOLUCION,
+                desde=desde,
+                hacia=D,
+                disparador=Disparador.CANCELACION_CON_DEVOLUCION,
                 actor=Actor.ADMIN,
             )
         assert e.value.status_code == 422
         # El ejecutivo nunca cancela una venta con pagos
         with pytest.raises(APIError) as e:
             validar_transicion(
-                desde=desde, hacia=D, disparador=Disparador.CANCELACION_CON_DEVOLUCION,
-                actor=Actor.EJECUTIVO, motivo="motivo",
+                desde=desde,
+                hacia=D,
+                disparador=Disparador.CANCELACION_CON_DEVOLUCION,
+                actor=Actor.EJECUTIVO,
+                motivo="motivo",
             )
         assert e.value.status_code == 403
 
 
 # --- Transiciones que el documento prohíbe ----------------------------------
 
-@pytest.mark.parametrize("desde,hacia", [
-    (D, R), (D, V), (B, R), (B, V), (R, N), (V, N), (V, B), (R, B),
-])
+
+@pytest.mark.parametrize(
+    "desde,hacia",
+    [
+        (D, R),
+        (D, V),
+        (B, R),
+        (B, V),
+        (R, N),
+        (V, N),
+        (V, B),
+        (R, B),
+    ],
+)
 async def test_transiciones_inexistentes_se_rechazan_con_409(desde, hacia):
     with pytest.raises(APIError) as e:
         validar_transicion(

@@ -1,8 +1,9 @@
 """Dependencias de FastAPI: usuario actual, roles y evento activo (RNF-03)."""
+
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +18,12 @@ from app.models.usuarios import Usuario
 DBSesion = Annotated[AsyncSession, Depends(get_db)]
 
 
+#: Rutas accesibles aunque el cambio de contraseña siga pendiente (docs/11 §11.6).
+RUTAS_CON_CAMBIO_PENDIENTE = {"/v1/auth/password", "/v1/auth/yo", "/v1/auth/logout"}
+
+
 async def usuario_actual(
+    request: Request,
     db: DBSesion,
     authorization: Annotated[str | None, Header()] = None,
 ) -> Usuario:
@@ -27,8 +33,8 @@ async def usuario_actual(
     carga = decodificar_access_token(token)
     try:
         usuario_id = uuid.UUID(carga["sub"])
-    except (KeyError, ValueError):
-        raise error_no_autenticado("Token inválido.")
+    except (KeyError, ValueError) as error:
+        raise error_no_autenticado("Token inválido.") from error
 
     usuario = await db.get(Usuario, usuario_id)
     if usuario is None:
@@ -36,6 +42,13 @@ async def usuario_actual(
     if usuario.estado != EstadoUsuario.ACTIVO:
         # Bloquear o desactivar a un usuario cierra el acceso de inmediato (docs/06).
         raise error_no_autenticado("La cuenta no está activa.")
+    if usuario.debe_cambiar_password and request.url.path not in RUTAS_CON_CAMBIO_PENDIENTE:
+        # Cambio obligatorio en el primer inicio de sesión (docs/11 §11.6).
+        raise APIError(
+            "debe_cambiar_password",
+            "Debe cambiar su contraseña antes de operar. Use /v1/auth/password.",
+            403,
+        )
     return usuario
 
 

@@ -1,5 +1,7 @@
 """Acceso a datos de auditoría. La auditoría es de solo lectura desde la API (docs/03)."""
+
 import uuid
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +44,8 @@ async def listar(
     entidad: str | None = None,
     entidad_id: str | None = None,
     actor_id: uuid.UUID | None = None,
+    desde: str | None = None,
+    hasta: str | None = None,
     limite: int = 100,
     desplazamiento: int = 0,
 ) -> list[Auditoria]:
@@ -52,5 +56,9 @@ async def listar(
         consulta = consulta.where(Auditoria.entidad_id == str(entidad_id))
     if actor_id:
         consulta = consulta.where(Auditoria.actor_id == actor_id)
+    if desde:
+        consulta = consulta.where(Auditoria.creado_en >= datetime.fromisoformat(desde))
+    if hasta:
+        consulta = consulta.where(Auditoria.creado_en <= datetime.fromisoformat(hasta))
     consulta = consulta.limit(min(limite, 500)).offset(max(desplazamiento, 0))
     return list((await db.scalars(consulta)).all())

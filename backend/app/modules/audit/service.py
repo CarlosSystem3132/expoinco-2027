@@ -1,4 +1,5 @@
 """Servicio de auditoría: serializa el estado antes y después sin filtrar secretos."""
+
 import json
 import uuid
 from datetime import date, datetime
@@ -6,6 +7,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 
+from sqlalchemy import inspect as inspeccionar
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.base import BaseModel
@@ -32,13 +34,19 @@ def _limpiar(valor: Any) -> Any:
 
 
 def instantanea(objeto: BaseModel | dict[str, Any] | None) -> str | None:
-    """Foto serializable del estado de una entidad, sin datos sensibles."""
+    """Foto serializable del estado de una entidad, sin datos sensibles.
+
+    Lee solo los atributos ya cargados en memoria (`state.dict`): acceder con getattr a una
+    columna expirada (por ejemplo las de server_default tras un flush) dispararía una carga
+    perezosa, imposible en una sesión asíncrona.
+    """
     if objeto is None:
         return None
     if isinstance(objeto, dict):
         return json.dumps(_limpiar(objeto), ensure_ascii=False)
+    cargados = inspeccionar(objeto).dict
     datos = {
-        columna.name: getattr(objeto, columna.name)
+        columna.name: cargados.get(columna.name)
         for columna in objeto.__table__.columns
         if columna.name not in CAMPOS_SENSIBLES
     }

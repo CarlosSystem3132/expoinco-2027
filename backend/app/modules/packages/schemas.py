@@ -1,4 +1,5 @@
 """Esquemas de paquetes (RF-05, docs/07 «Stands y paquetes»)."""
+
 import uuid
 from decimal import Decimal
 

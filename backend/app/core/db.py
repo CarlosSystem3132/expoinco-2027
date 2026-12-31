@@ -1,4 +1,5 @@
 """Conexión asíncrona y sesión de base de datos. La API es la única que escribe (docs/06)."""
+
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import MetaData

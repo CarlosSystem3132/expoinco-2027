@@ -7,18 +7,20 @@ FAQ inicial y el usuario Admin.
 Nada de esto inventa reglas ni precios: los valores salen de docs/07 y docs/11 §7.1.
 La carga es idempotente: ejecutarla dos veces no duplica nada.
 """
+
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import hash_password
-from app.models.catalogo import FAQ, Paquete, PaqueteBeneficio, Stand
+from app.models.catalogo import FAQ, Conocimiento, Paquete, PaqueteBeneficio, Stand
+from app.models.documentos import Plantilla, PlantillaVersion
 from app.models.enums import EstadoPlantilla, EstadoStand, EstadoUsuario, Rol
 from app.models.evento import Configuracion, Evento, Rubro
-from app.models.documentos import Plantilla, PlantillaVersion
 from app.models.usuarios import Usuario
 
 PRECIO_M2_INICIAL = Decimal("98.00")
@@ -81,7 +83,7 @@ SECTORES = [
 ]
 
 #: Precios y beneficios iniciales de docs/07 «Stands y paquetes» y docs/11 §7.1.
-PAQUETES = [
+PAQUETES: list[dict[str, Any]] = [
     {
         "nombre": "Básico",
         "descripcion": "Paquete por defecto de todo stand de 3 x 3 m.",
@@ -114,7 +116,8 @@ PAQUETES = [
         "aplica_a": "paquete",
         "orden": 2,
         "beneficios": [
-            "Logotipo en la campaña publicitaria, el frontis principal, la web oficial y el material impreso",
+            "Logotipo en la campaña publicitaria, el frontis principal, la web oficial "
+            "y el material impreso",
             "Entrevistas en redes sociales",
             "10 % de descuento en ferias itinerantes",
         ],
@@ -162,12 +165,14 @@ RUBROS = [
 FAQ_INICIAL = [
     (
         "¿Cuándo y dónde es la expo?",
-        "La Expo Inmobiliaria y Construcción EMC El Alto 2027 se realiza el 21, 22 y 23 de abril de 2027.",
+        "La Expo Inmobiliaria y Construcción EMC El Alto 2027 se realiza "
+        "el 21, 22 y 23 de abril de 2027.",
         "fecha,direccion,lugar,cuando,donde",
     ),
     (
         "¿Cuánto cuesta un stand?",
-        "El stand de 3 x 3 m tiene una tarifa referencial de 98 USD por m², es decir 882 USD, e incluye el paquete Básico. Los paquetes Oro, Platino y Diamante tienen precio propio.",
+        "El stand de 3 x 3 m tiene una tarifa referencial de 98 USD por m², es decir 882 USD, "
+        "e incluye el paquete Básico. Los paquetes Oro, Platino y Diamante tienen precio propio.",
         "precio,costo,cuanto,tarifa,stand",
     ),
     (
@@ -177,17 +182,20 @@ FAQ_INICIAL = [
     ),
     (
         "¿Cómo reservo un stand?",
-        "Elija uno o varios stands disponibles en el plano, complete el formulario y recibirá un código de constancia y el WhatsApp del ejecutivo asignado.",
+        "Elija uno o varios stands disponibles en el plano, complete el formulario y recibirá "
+        "un código de constancia y el WhatsApp del ejecutivo asignado.",
         "reserva,reservar,apartar,separar",
     ),
     (
         "¿Cómo pago?",
-        "El pago es al contado o en 2 cuotas, con la primera cuota de al menos el 50 %. Al elegir la opción de pago, el ChatBot le envía la cuenta bancaria o el código QR.",
+        "El pago es al contado o en 2 cuotas, con la primera cuota de al menos el 50 %. "
+        "Al elegir la opción de pago, el ChatBot le envía la cuenta bancaria o el código QR.",
         "pago,pagar,cuota,cuotas,qr,cuenta",
     ),
     (
         "¿Puedo elegir la ubicación de mis stands?",
-        "Sí. Puede elegir cualquier stand disponible del plano, sin máximo de stands por empresa y de libre ubicación.",
+        "Sí. Puede elegir cualquier stand disponible del plano, sin máximo de stands "
+        "por empresa y de libre ubicación.",
         "ubicacion,lugar,elegir,sector",
     ),
 ]
@@ -199,7 +207,8 @@ REGLAS_OBLIGATORIAS = [
     "El ChatBot no valida comprobantes ni confirma pagos.",
     "El ChatBot no cambia precios ni descuentos, y no muestra datos de terceros.",
     "El ChatBot no lee imágenes ni PDF: lee o pide el código de constancia.",
-    "Si el cliente pide un descuento, reclama o quiere hablar con una persona, se deriva al ejecutivo y el chat se pausa 2 horas.",
+    "Si el cliente pide un descuento, reclama o quiere hablar con una persona, "
+    "se deriva al ejecutivo y el chat se pausa 2 horas.",
 ]
 
 
@@ -316,7 +325,10 @@ async def cargar_stands(db: AsyncSession, evento: Evento, paquete_basico: Paquet
 async def cargar_faq(db: AsyncSession, evento: Evento) -> int:
     creadas = 0
     for pregunta, respuesta, claves in FAQ_INICIAL:
-        if await db.scalar(select(FAQ).where(FAQ.evento_id == evento.id, FAQ.pregunta == pregunta)) is None:
+        if (
+            await db.scalar(select(FAQ).where(FAQ.evento_id == evento.id, FAQ.pregunta == pregunta))
+            is None
+        ):
             db.add(
                 FAQ(
                     evento_id=evento.id,
@@ -343,7 +355,9 @@ async def cargar_plantillas(db: AsyncSession, evento: Evento) -> int:
     ]
     creadas = 0
     for nombre, tipo, layout in tipos:
-        if await db.scalar(select(Plantilla).where(Plantilla.evento_id == evento.id, Plantilla.nombre == nombre)):
+        if await db.scalar(
+            select(Plantilla).where(Plantilla.evento_id == evento.id, Plantilla.nombre == nombre)
+        ):
             continue
         plantilla = Plantilla(evento_id=evento.id, tipo=tipo, nombre=nombre, layout=layout)
         plantilla.versiones.append(
@@ -364,10 +378,11 @@ async def cargar_plantillas(db: AsyncSession, evento: Evento) -> int:
 
 async def cargar_reglas_chatbot(db: AsyncSession, evento: Evento) -> None:
     """Reglas obligatorias de EMC. Se guardan como conocimiento oficial (RF-10, docs/08)."""
-    from app.models.catalogo import Conocimiento
-
     if await db.scalar(
-        select(Conocimiento).where(Conocimiento.evento_id == evento.id, Conocimiento.titulo == "Reglas obligatorias del ChatBot")
+        select(Conocimiento).where(
+            Conocimiento.evento_id == evento.id,
+            Conocimiento.titulo == "Reglas obligatorias del ChatBot",
+        )
     ):
         return
     db.add(
@@ -384,8 +399,6 @@ async def cargar_reglas_chatbot(db: AsyncSession, evento: Evento) -> None:
 
 async def cargar_configuracion_inicial(db: AsyncSession, evento: Evento) -> None:
     """Parámetros de arranque. Los valores sensibles no se precargan (docs/11 §11.4)."""
-    from app.modules.settings import service as ajustes_service
-
     inicial = {
         "reservas": {
             "retencion_minutos": get_settings().retencion_minutos,

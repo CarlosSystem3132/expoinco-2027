@@ -1,9 +1,10 @@
 """Rutas del plano y el inventario (RF-03, RF-13)."""
+
 import uuid
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter
 
-from app.core.deps import AdminOEjecutivo, DBSesion, EventoActivo, SoloAdmin, UsuarioActual
+from app.core.deps import AdminOEjecutivo, DBSesion, EventoActivo, SoloAdmin
 from app.core.errors import error_no_encontrado
 from app.models.enums import EstadoStand
 from app.modules.reservations import service as reservas_service
@@ -66,9 +67,7 @@ async def crear_lote(
     creados, omitidos, codigos = await service.crear_lote(
         db, datos=datos, actor=admin, evento_id=evento.id
     )
-    return schemas.RespuestaLoteStands(
-        creados=creados, omitidos=omitidos, codigos_omitidos=codigos
-    )
+    return schemas.RespuestaLoteStands(creados=creados, omitidos=omitidos, codigos_omitidos=codigos)
 
 
 @router.patch("/admin/stands/{stand_id}", response_model=schemas.RespuestaStand)

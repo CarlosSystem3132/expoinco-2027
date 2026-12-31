@@ -1,11 +1,12 @@
 """Archivos, plantillas, documentos, envíos, chat y conversaciones (docs/04). Fases B3 y B4."""
+
 import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import BaseModel
+from app.models.base import BaseModel, columna_enum
 from app.models.enums import EstadoEnvio, EstadoPlantilla, TipoEnlace, TipoPlantilla
 
 
@@ -26,7 +27,7 @@ class Plantilla(BaseModel):
     evento_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("evento.id", ondelete="CASCADE"), nullable=False
     )
-    tipo: Mapped[TipoPlantilla] = mapped_column(nullable=False)
+    tipo: Mapped[TipoPlantilla] = columna_enum(TipoPlantilla)
     nombre: Mapped[str] = mapped_column(String(160), nullable=False)
     layout: Mapped[str] = mapped_column(String(120), nullable=False, default="membrete")
     predeterminada: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -49,8 +50,8 @@ class PlantillaVersion(BaseModel):
     asunto: Mapped[str | None] = mapped_column(String(250))
     bloques: Mapped[str] = mapped_column(String(20000), nullable=False, default="[]")
     bloqueos: Mapped[str] = mapped_column(String(4000), nullable=False, default="[]")
-    estado: Mapped[EstadoPlantilla] = mapped_column(
-        nullable=False, default=EstadoPlantilla.BORRADOR
+    estado: Mapped[EstadoPlantilla] = columna_enum(
+        EstadoPlantilla, default=EstadoPlantilla.BORRADOR
     )
     propietario_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("usuario.id", ondelete="SET NULL"), nullable=True
@@ -100,7 +101,7 @@ class Envio(BaseModel):
     documento_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documento.id", ondelete="SET NULL"), nullable=True
     )
-    estado: Mapped[EstadoEnvio] = mapped_column(nullable=False, default=EstadoEnvio.EN_COLA)
+    estado: Mapped[EstadoEnvio] = columna_enum(EstadoEnvio, default=EstadoEnvio.EN_COLA)
     intentos: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error: Mapped[str | None] = mapped_column(String(400))
     programado: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -127,7 +128,7 @@ class EnlacePublico(BaseModel):
         ForeignKey("evento.id", ondelete="CASCADE"), nullable=False
     )
     token: Mapped[str] = mapped_column(String(120), nullable=False)
-    tipo: Mapped[TipoEnlace] = mapped_column(nullable=False)
+    tipo: Mapped[TipoEnlace] = columna_enum(TipoEnlace)
     recurso: Mapped[str] = mapped_column(String(400), nullable=False)
     vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

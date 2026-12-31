@@ -1,4 +1,5 @@
 """Esquemas del plano y el inventario (RF-03, RF-13, RF-14)."""
+
 import uuid
 from decimal import Decimal
 
@@ -70,7 +71,8 @@ class RespuestaStandPublico(BaseModel):
     precio_m2: Decimal
     precio_fijo: Decimal | None = None
     mapref: str | None = None
-    estado_web: str
+    # La web solo conoce Disponible, Reservado y Vendido (docs/07); lo calcula el router.
+    estado_web: str = "disponible"
     habilitado: bool
 
 

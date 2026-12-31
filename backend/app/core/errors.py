@@ -1,7 +1,7 @@
 """Errores con la forma {codigo, mensaje, detalles} que exige docs/06."""
+
 from typing import Any
 
-from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -43,22 +43,26 @@ def error_no_autenticado(mensaje: str = "Credenciales inválidas.") -> APIError:
     return APIError("no_autenticado", mensaje, 401)
 
 
-async def manejar_api_error(_: Request, exc: APIError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content=exc.cuerpo())
+async def manejar_api_error(_: Any, exc: Exception) -> JSONResponse:
+    error = exc if isinstance(exc, APIError) else APIError("error", str(exc), 500)
+    return JSONResponse(status_code=error.status_code, content=error.cuerpo())
 
 
-async def manejar_error_validacion(_: Request, exc: RequestValidationError) -> JSONResponse:
+async def manejar_error_validacion(_: Any, exc: Exception) -> JSONResponse:
+    detalles = exc.errors() if isinstance(exc, RequestValidationError) else None
     return JSONResponse(
         status_code=422,
         content={
             "codigo": "datos_invalidos",
             "mensaje": "Los datos enviados no son válidos.",
-            "detalles": exc.errors(),
+            "detalles": detalles,
         },
     )
 
 
-async def manejar_http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+async def manejar_http(_: Any, exc: Exception) -> JSONResponse:
+    status_code = exc.status_code if isinstance(exc, StarletteHTTPException) else 500
+    detalle = exc.detail if isinstance(exc, StarletteHTTPException) else "Error"
     codigo = {
         401: "no_autenticado",
         403: "prohibido",
@@ -66,14 +70,14 @@ async def manejar_http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         405: "metodo_no_permitido",
         409: "conflicto",
         429: "demasiadas_solicitudes",
-    }.get(exc.status_code, "error")
+    }.get(status_code, "error")
     return JSONResponse(
-        status_code=exc.status_code,
-        content={"codigo": codigo, "mensaje": str(exc.detail), "detalles": None},
+        status_code=status_code,
+        content={"codigo": codigo, "mensaje": str(detalle), "detalles": None},
     )
 
 
-async def manejar_error_inesperado(_: Request, exc: Exception) -> JSONResponse:
+async def manejar_error_inesperado(_: Any, exc: Exception) -> JSONResponse:
     # Nunca se devuelven trazas ni datos internos al cliente (AGENTS.md).
     return JSONResponse(
         status_code=500,

@@ -1,4 +1,5 @@
 """Rutas de paquetes (RF-05)."""
+
 import uuid
 
 from fastapi import APIRouter, status

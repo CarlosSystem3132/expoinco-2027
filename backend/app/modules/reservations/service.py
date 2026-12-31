@@ -8,12 +8,15 @@ Reglas que este servicio hace cumplir:
 - El precio y la promoción se congelan al iniciar la negociación.
 - Cada cambio deja un evento de auditoría en la misma transacción.
 """
+
 import uuid
 from datetime import timedelta
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.errors import APIError, error_conflicto, error_no_encontrado, error_prohibido
@@ -40,6 +43,14 @@ def exigir_propiedad(usuario: Usuario, operacion: Operacion) -> None:
         return
     if operacion.ejecutivo_id is not None and operacion.ejecutivo_id != usuario.id:
         raise error_prohibido("Esta operación pertenece a otro ejecutivo.")
+
+
+async def _recargar_operacion(db: AsyncSession, operacion_id: uuid.UUID) -> Operacion:
+    """Recarga la operación con sus stands: en asíncrono las relaciones no se cargan solas."""
+    operacion = await repository.buscar_operacion(db, operacion_id)
+    if operacion is None:  # pragma: no cover - acaba de escribirse en esta transacción
+        raise error_no_encontrado("Operación")
+    return operacion
 
 
 async def stands_retenidos(db: AsyncSession, *, evento_id: uuid.UUID) -> set[uuid.UUID]:
@@ -78,7 +89,10 @@ async def crear_retencion(
         if not s.habilitado or s.estado != EstadoStand.DISPONIBLE or s.id in ajenas
     ]
     if ocupados:
-        await db.rollback()
+        # Se confirma la caducidad de retenciones vencidas (lo único escrito hasta aquí) y se
+        # sueltan los bloqueos de fila. Un rollback expiraría los objetos del llamador, algo
+        # problemático en sesiones asíncronas.
+        await db.commit()
         raise error_conflicto(
             "stand_reservado",
             "Stand reservado, seleccione otro.",
@@ -90,8 +104,11 @@ async def crear_retencion(
         for stand in stands:
             db.add(
                 Retencion(
-                    evento_id=evento.id, stand_id=stand.id, token_sesion=token_sesion,
-                    vence_en=vence, activa=True,
+                    evento_id=evento.id,
+                    stand_id=stand.id,
+                    token_sesion=token_sesion,
+                    vence_en=vence,
+                    activa=True,
                 )
             )
         await db.commit()
@@ -137,7 +154,16 @@ async def _asociar_stands(
     por_id = {s.id: s for s in stands}
     for linea in lineas:
         stand = por_id[linea.stand_id]
-        paquete = await db.get(Paquete, linea.paquete_id) if linea.paquete_id else None
+        # Los beneficios se cargan explícitamente: en asíncrono no hay carga perezosa.
+        paquete = (
+            await db.scalar(
+                select(Paquete)
+                .options(selectinload(Paquete.beneficios))
+                .where(Paquete.id == linea.paquete_id)
+            )
+            if linea.paquete_id
+            else None
+        )
         precio = precio_de_linea(stand, paquete)
         db.add(
             OperacionStand(
@@ -181,13 +207,39 @@ async def _validar_stands_libres(
         if not s.habilitado or s.estado != EstadoStand.DISPONIBLE or s.id in ajenas
     ]
     if ocupados:
-        await db.rollback()
+        # Se confirma la caducidad de retenciones vencidas (lo único escrito hasta aquí) y se
+        # sueltan los bloqueos de fila. Un rollback expiraría los objetos del llamador, algo
+        # problemático en sesiones asíncronas.
+        await db.commit()
         raise error_conflicto(
             "stand_reservado",
             "Stand reservado, seleccione otro.",
             {"stands_no_disponibles": ocupados},
         )
     return stands
+
+
+async def _crear_operacion(db: AsyncSession, **campos) -> Operacion:
+    """Crea la operación con un código único, a prueba de reservas simultáneas.
+
+    Dos operaciones creadas a la vez pueden contar lo mismo y generar el mismo código; el
+    índice único de `operacion.codigo` lo detecta y aquí se reintenta con un código nuevo
+    sobre un savepoint, sin perder la transacción ni los bloqueos de fila ya tomados.
+    """
+    for intento in range(3):
+        operacion = Operacion(codigo=await repository.generar_codigo(db), **campos)
+        try:
+            async with db.begin_nested():
+                db.add(operacion)
+                await db.flush()
+            return operacion
+        except IntegrityError:
+            if intento == 2:
+                raise error_conflicto(
+                    "codigo_operacion_repetido",
+                    "No se pudo asignar un código único a la operación. Intente de nuevo.",
+                ) from None
+    raise AssertionError("inalcanzable")  # pragma: no cover
 
 
 async def confirmar_reserva(
@@ -198,28 +250,30 @@ async def confirmar_reserva(
         db, evento=evento, lineas=datos.stands, token_sesion=datos.token_sesion
     )
     momento = ahora()
-    operacion = Operacion(
-        evento_id=evento.id,
-        codigo=await repository.generar_codigo(db),
-        empresa_id=datos.empresa_id,
-        ejecutivo_id=datos.ejecutivo_id,
-        fase=FaseOperacion.BLOQUEO,
-        origen=datos.origen,
-        bloqueado_en=momento,
-        vence_en=None,  # el bloqueo no vence
-    )
-    db.add(operacion)
-    await db.flush()
-    operacion.subtotal = await _asociar_stands(
-        db, operacion=operacion, stands=stands, lineas=datos.stands
-    )
-    operacion.total = operacion.subtotal
-
+    # La operación, sus líneas y el cambio de estado van en la misma transacción. Si el índice
+    # único parcial rechaza un stand ya comprometido por una reserva simultánea, todo se
+    # deshace y el cliente recibe el conflicto de docs/07, nunca un error interno.
     try:
+        operacion = await _crear_operacion(
+            db,
+            evento_id=evento.id,
+            empresa_id=datos.empresa_id,
+            ejecutivo_id=datos.ejecutivo_id,
+            fase=FaseOperacion.BLOQUEO,
+            origen=datos.origen,
+            bloqueado_en=momento,
+            vence_en=None,  # el bloqueo no vence
+        )
+        operacion.subtotal = await _asociar_stands(
+            db, operacion=operacion, stands=stands, lineas=datos.stands
+        )
+        operacion.total = operacion.subtotal
         for stand in stands:
             validar_transicion(
-                desde=stand.estado, hacia=EstadoStand.BLOQUEADO,
-                disparador=Disparador.CONFIRMAR_RESERVA, actor=actor,
+                desde=stand.estado,
+                hacia=EstadoStand.BLOQUEADO,
+                disparador=Disparador.CONFIRMAR_RESERVA,
+                actor=actor,
             )
             stand.estado = EstadoStand.BLOQUEADO
             stand.version += 1
@@ -233,12 +287,17 @@ async def confirmar_reserva(
         raise error_conflicto("stand_reservado", "Stand reservado, seleccione otro.") from None
 
     auditoria.anotar(
-        db, actor=usuario, accion="confirmar_reserva", entidad="operacion",
-        entidad_id=operacion.id, despues=operacion, evento_id=evento.id,
+        db,
+        actor=usuario,
+        accion="confirmar_reserva",
+        entidad="operacion",
+        entidad_id=operacion.id,
+        despues=operacion,
+        evento_id=evento.id,
         motivo=f"origen {datos.origen.value}",
     )
     await db.commit()
-    return await repository.buscar_operacion(db, operacion.id)
+    return await _recargar_operacion(db, operacion.id)
 
 
 async def iniciar_negociacion(
@@ -248,30 +307,63 @@ async def iniciar_negociacion(
     ajuste = get_settings()
     momento = ahora()
 
-    stands = await _validar_stands_libres(db, evento=evento, lineas=datos.stands, token_sesion=None)
-    operacion = Operacion(
-        evento_id=evento.id,
-        codigo=await repository.generar_codigo(db),
-        empresa_id=datos.empresa_id,
-        ejecutivo_id=datos.ejecutivo_id or (usuario.id if usuario.rol == Rol.EJECUTIVO else None),
-        fase=FaseOperacion.NEGOCIACION,
-        origen=datos.origen,
-        forma_pago=datos.forma_pago,
-        bloqueado_en=momento,
-        precio_congelado_en=momento,
-    )
-    db.add(operacion)
-    await db.flush()
-    operacion.subtotal = await _asociar_stands(
-        db, operacion=operacion, stands=stands, lineas=datos.stands
-    )
-    operacion.total = operacion.subtotal
+    # Venta iniciada a menos de 15 días de la feria: solo contado (docs/11 §2.9).
+    from app.modules.reservations.pagos_service import fecha_limite_saldo
 
+    limite_saldo = await fecha_limite_saldo(db, evento=evento)
+    if datos.forma_pago == "2_cuotas" and limite_saldo and momento.date() > limite_saldo:
+        raise APIError(
+            "solo_contado",
+            "A menos de 15 días de la feria solo se admite el pago al contado.",
+            422,
+            {"fecha_limite_saldo": limite_saldo.isoformat()},
+        )
+    if datos.total_ajuste is not None and usuario.rol != Rol.ADMIN:
+        raise error_prohibido("Solo el Admin edita el total de una operación.")
+    if datos.total_ajuste is not None and not (datos.motivo_ajuste or "").strip():
+        raise APIError("motivo_obligatorio", "Editar el total exige indicar el motivo.", 422)
+
+    stands = await _validar_stands_libres(db, evento=evento, lineas=datos.stands, token_sesion=None)
     try:
+        operacion = await _crear_operacion(
+            db,
+            evento_id=evento.id,
+            empresa_id=datos.empresa_id,
+            ejecutivo_id=datos.ejecutivo_id
+            or (usuario.id if usuario.rol == Rol.EJECUTIVO else None),
+            fase=FaseOperacion.NEGOCIACION,
+            origen=datos.origen,
+            forma_pago=datos.forma_pago,
+            bloqueado_en=momento,
+            precio_congelado_en=momento,
+        )
+        operacion.subtotal = await _asociar_stands(
+            db, operacion=operacion, stands=stands, lineas=datos.stands
+        )
+        # Precio final congelado: promoción vigente O descuento del ejecutivo, nunca sumados.
+        from app.modules.pricing import service as precios
+
+        descuento = Decimal(datos.descuento_pct or 0)
+        await precios.validar_descuento_de_ejecutivo(db, usuario=usuario, descuento_pct=descuento)
+        codigos = [s.codigo for s in stands]
+        promocion = await precios.promocion_vigente_para(
+            db, evento_id=evento.id, codigos_stand=codigos
+        )
+        total, origen_descuento = precios.calcular_precio_final(
+            operacion.subtotal, promocion=promocion, descuento_pct=descuento
+        )
+        operacion.promocion_id = promocion.id if promocion else None
+        operacion.descuento_pct = descuento if origen_descuento == "ejecutivo" else Decimal("0.00")
+        operacion.total = total
+        if datos.total_ajuste is not None:  # solo Admin, con motivo (docs/07)
+            operacion.total = Decimal(datos.total_ajuste)
+            operacion.motivo_ajuste = datos.motivo_ajuste.strip()
         for stand in stands:
             validar_transicion(
-                desde=stand.estado, hacia=EstadoStand.NEGOCIACION,
-                disparador=Disparador.INICIAR_VENTA, actor=_actor_de(usuario),
+                desde=stand.estado,
+                hacia=EstadoStand.NEGOCIACION,
+                disparador=Disparador.INICIAR_VENTA,
+                actor=_actor_de(usuario),
             )
             stand.estado = EstadoStand.NEGOCIACION
             stand.version += 1
@@ -282,11 +374,16 @@ async def iniciar_negociacion(
 
     operacion.vence_en = momento + timedelta(days=ajuste.negociacion_dias)
     auditoria.anotar(
-        db, actor=usuario, accion="iniciar_negociacion", entidad="operacion",
-        entidad_id=operacion.id, despues=operacion, evento_id=evento.id,
+        db,
+        actor=usuario,
+        accion="iniciar_negociacion",
+        entidad="operacion",
+        entidad_id=operacion.id,
+        despues=operacion,
+        evento_id=evento.id,
     )
     await db.commit()
-    return await repository.buscar_operacion(db, operacion.id)
+    return await _recargar_operacion(db, operacion.id)
 
 
 DESTINO_POR_DISPARADOR = {
@@ -303,10 +400,19 @@ DESTINO_POR_DISPARADOR = {
 
 
 async def aplicar_transicion(
-    db: AsyncSession, *, operacion_id: uuid.UUID, disparador: Disparador,
-    usuario: Usuario, motivo: str | None = None,
+    db: AsyncSession,
+    *,
+    operacion_id: uuid.UUID,
+    disparador: Disparador,
+    usuario: Usuario,
+    motivo: str | None = None,
+    confirmar: bool = True,
 ) -> Operacion:
-    """Aplica cualquier cambio de estado de docs/07 sobre una operación existente."""
+    """Aplica cualquier cambio de estado de docs/07 sobre una operación existente.
+
+    Con confirmar=False el cambio queda en la transacción del llamador, que decide cuándo
+    confirmar (lo usa el registro de pagos: pago y cambio de estado van juntos).
+    """
     ajuste = get_settings()
     momento = ahora()
     operacion = await repository.buscar_operacion(db, operacion_id)
@@ -358,11 +464,19 @@ async def aplicar_transicion(
             linea.activo = False
 
     auditoria.anotar(
-        db, actor=usuario, accion=f"transicion_{disparador.value}", entidad="operacion",
-        entidad_id=operacion.id, antes=antes, despues=operacion, motivo=motivo,
+        db,
+        actor=usuario,
+        accion=f"transicion_{disparador.value}",
+        entidad="operacion",
+        entidad_id=operacion.id,
+        antes=antes,
+        despues=operacion,
+        motivo=motivo,
     )
+    if not confirmar:
+        return operacion
     await db.commit()
-    return await repository.buscar_operacion(db, operacion_id)
+    return await _recargar_operacion(db, operacion.id)
 
 
 async def extender_negociacion(
@@ -377,7 +491,9 @@ async def extender_negociacion(
 
     if operacion.fase != FaseOperacion.NEGOCIACION:
         raise APIError(
-            "no_en_negociacion", "Solo se extiende una negociación activa.", 409,
+            "no_en_negociacion",
+            "Solo se extiende una negociación activa.",
+            409,
             {"fase_actual": operacion.fase.value},
         )
     if usuario.rol != Rol.ADMIN:
@@ -392,11 +508,15 @@ async def extender_negociacion(
     operacion.vence_en = base + timedelta(days=ajuste.negociacion_dias)
     operacion.extensiones += 1
     auditoria.anotar(
-        db, actor=usuario, accion="extender_negociacion", entidad="operacion",
-        entidad_id=operacion.id, motivo=motivo or "Extensión de la negociación",
+        db,
+        actor=usuario,
+        accion="extender_negociacion",
+        entidad="operacion",
+        entidad_id=operacion.id,
+        motivo=motivo or "Extensión de la negociación",
     )
     await db.commit()
-    return await repository.buscar_operacion(db, operacion_id)
+    return await _recargar_operacion(db, operacion.id)
 
 
 async def vencer_negociaciones(db: AsyncSession) -> int:
@@ -413,8 +533,10 @@ async def vencer_negociaciones(db: AsyncSession) -> int:
         )
         for stand in stands:
             validar_transicion(
-                desde=stand.estado, hacia=EstadoStand.BLOQUEADO,
-                disparador=Disparador.VENCIMIENTO, actor=Actor.SISTEMA,
+                desde=stand.estado,
+                hacia=EstadoStand.BLOQUEADO,
+                disparador=Disparador.VENCIMIENTO,
+                actor=Actor.SISTEMA,
             )
             stand.estado = EstadoStand.BLOQUEADO
             stand.version += 1
@@ -422,8 +544,12 @@ async def vencer_negociaciones(db: AsyncSession) -> int:
         operacion.vence_en = None
         operacion.motivo_cierre = "Negociación vencida"
         auditoria.anotar(
-            db, actor=None, accion="vencimiento_negociacion", entidad="operacion",
-            entidad_id=operacion.id, motivo="Plazo de negociación cumplido",
+            db,
+            actor=None,
+            accion="vencimiento_negociacion",
+            entidad="operacion",
+            entidad_id=operacion.id,
+            motivo="Plazo de negociación cumplido",
         )
         cuantas += 1
     await db.commit()

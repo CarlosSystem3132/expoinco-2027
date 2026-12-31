@@ -117,3 +117,7 @@ Cierre de decisiones antes de iniciar el backend. El detalle, la trazabilidad y 
 8. **Contenido del sitio que no forma parte de los requerimientos.** Las cifras de impacto, el listado de empresas y auspiciadores, las sedes mencionadas y la identificación corporativa publicadas en la página existente **no se tocan**: no forman parte de los requerimientos de esta plataforma y quedan fuera de su alcance.
 9. **Imágenes.** Los logos de empresas y auspiciadores existen en local. El `.gitignore` ya no los excluye y el propietario los versiona.
 10. **App del ejecutivo.** `wa_replyflow/` es el modelo inicial y se le aplican las correcciones que ordenan los documentos en su fase, empezando por retirar las reglas de ejemplo con precios y dirección ficticios, añadir el permiso `INTERNET` y sustituir la declaración de privacidad absoluta (§8).
+
+## 12. Decisión del 2026-12-30 (tarde): arranque de B2
+
+1. **B2 Cartera y ventas arranca antes de la ejecución de la prueba de concurrencia contra PostgreSQL**, por autorización expresa del propietario («confirmo, arranca B2»). La verificación de B1 contra PostgreSQL (`test_07`, `DATABASE_URL_TEST`) queda como pendiente del propietario y su resultado se registra en `docs/15`; si fallara, B2 se detiene hasta corregir B1. El orden de `docs/10` se altera solo en este punto y solo por esta autorización.

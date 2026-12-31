@@ -1,8 +1,10 @@
 """Acceso a datos de operaciones y retenciones."""
+
 import uuid
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -87,11 +89,14 @@ async def expirar_retenciones_vencidas(db: AsyncSession, *, momento: datetime) -
         .where(Retencion.activa.is_(True), Retencion.vence_en <= momento)
         .values(activa=False, liberada_en=momento)
     )
-    return resultado.rowcount or 0
+    return cast(CursorResult[Any], resultado).rowcount or 0
 
 
 async def liberar_retenciones(
-    db: AsyncSession, *, token_sesion: str, momento: datetime,
+    db: AsyncSession,
+    *,
+    token_sesion: str,
+    momento: datetime,
     stand_ids: list[uuid.UUID] | None = None,
 ) -> int:
     consulta = (
@@ -101,4 +106,5 @@ async def liberar_retenciones(
     )
     if stand_ids:
         consulta = consulta.where(Retencion.stand_id.in_(stand_ids))
-    return (await db.execute(consulta)).rowcount or 0
+    resultado = await db.execute(consulta)
+    return cast(CursorResult[Any], resultado).rowcount or 0

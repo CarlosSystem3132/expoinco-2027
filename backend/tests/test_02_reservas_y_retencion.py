@@ -2,6 +2,8 @@
 
 Criterio de aceptación de B1: «Reservas simultáneas: gana una».
 """
+
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,28 +11,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.errors import APIError
+from app.core.security import ahora
 from app.models.enums import EstadoStand, FaseOperacion, Origen
 from app.models.operaciones import OperacionStand, Retencion
-from app.modules.reservations import repository, schemas, service
-from app.modules.reservations.states import Actor, Disparador
+from app.modules.reservations import schemas, service
+from app.modules.reservations.states import Actor
+from tests.conftest import crear_empresa
 
 
 async def _lineas(stands, paquete_id=None):
     return [schemas.LineaStand(stand_id=s.id, paquete_id=paquete_id) for s in stands]
-
-
-async def _empresa(db, evento, n):
-    """Empresa real: la clave foránea de la operación lo exige."""
-    from app.models.empresas import Empresa
-
-    empresa = Empresa(
-        evento_id=evento.id, razon_social=f"Empresa {n}", correo=f"e{n}@pruebas.local",
-        correo_normalizado=f"e{n}@pruebas.local", whatsapp=f"+59172000{n:03d}",
-        whatsapp_normalizado=f"+59172000{n:03d}", pais="Bolivia", origen=Origen.WEB,
-    )
-    db.add(empresa)
-    await db.commit()
-    return empresa
 
 
 async def test_retener_stands_los_aparta_durante_el_plazo(db, evento, stands):
@@ -40,13 +30,15 @@ async def test_retener_stands_los_aparta_durante_el_plazo(db, evento, stands):
     )
     assert ids == [stand.id]
     assert minutos == 10
-    assert vence > __import__("app.core.security", fromlist=["ahora"]).ahora()
+    assert vence > ahora()
 
 
 async def test_la_retencion_no_es_un_estado_del_stand(db, evento, stands):
     """docs/07: «no es un estado del stand»."""
     stand = stands[0]
-    await service.crear_retencion(db, stand_ids=[stand.id], token_sesion="sesion-web-1", evento=evento)
+    await service.crear_retencion(
+        db, stand_ids=[stand.id], token_sesion="sesion-web-1", evento=evento
+    )
     await db.refresh(stand)
     assert stand.estado == EstadoStand.DISPONIBLE
 
@@ -54,7 +46,11 @@ async def test_la_retencion_no_es_un_estado_del_stand(db, evento, stands):
 async def test_si_un_stand_no_esta_libre_no_se_retiene_ninguno(db, evento, stands):
     """docs/05 §1.2: «Si uno no está libre, no retiene ninguno»."""
     libre, ocupado = stands[0], stands[1]
-    await service.crear_retencion(db, stand_ids=[ocupado.id], token_sesion="sesion-ajena", evento=evento)
+    # Los códigos se leen antes: el rollback del servicio expira los objetos de la sesión.
+    codigo_libre, codigo_ocupado = libre.codigo, ocupado.codigo
+    await service.crear_retencion(
+        db, stand_ids=[ocupado.id], token_sesion="sesion-ajena", evento=evento
+    )
 
     with pytest.raises(APIError) as e:
         await service.crear_retencion(
@@ -62,28 +58,29 @@ async def test_si_un_stand_no_esta_libre_no_se_retiene_ninguno(db, evento, stand
         )
     assert e.value.status_code == 409
     assert "Stand reservado" in e.value.mensaje
-    assert libre.codigo in str(e.value.detalles) or ocupado.codigo in str(e.value.detalles)
+    assert codigo_ocupado in str(e.value.detalles)
 
     # El que estaba libre sigue libre: no se retuvo ninguno.
     retenidos = await service.stands_retenidos(db, evento_id=evento.id)
     assert libre.id not in retenidos
+    assert codigo_libre != codigo_ocupado
 
 
 async def test_cancelar_libera_de_inmediato(db, evento, stands):
     stand = stands[0]
-    await service.crear_retencion(db, stand_ids=[stand.id], token_sesion="sesion-web-1", evento=evento)
+    await service.crear_retencion(
+        db, stand_ids=[stand.id], token_sesion="sesion-web-1", evento=evento
+    )
     liberadas = await service.liberar_retencion(db, token_sesion="sesion-web-1")
     assert liberadas == 1
     assert stand.id not in await service.stands_retenidos(db, evento_id=evento.id)
 
 
 async def test_la_retencion_vencida_deja_de_bloquear(db, evento, stands):
-    from datetime import timedelta
-
-    from app.core.security import ahora
-
     stand = stands[0]
-    await service.crear_retencion(db, stand_ids=[stand.id], token_sesion="sesion-vieja", evento=evento)
+    await service.crear_retencion(
+        db, stand_ids=[stand.id], token_sesion="sesion-vieja", evento=evento
+    )
     retencion = await db.scalar(select(Retencion).where(Retencion.stand_id == stand.id))
     retencion.vence_en = ahora() - timedelta(minutes=1)
     await db.commit()
@@ -98,28 +95,38 @@ async def test_la_retencion_vencida_deja_de_bloquear(db, evento, stands):
 
 async def test_dos_retenciones_del_mismo_stand_las_impide_la_base(db, evento, stands):
     """El índice único parcial es la garantía final, no el código (RNF-01)."""
-    from datetime import timedelta
-
-    from app.core.security import ahora
-
     stand = stands[0]
-    db.add(Retencion(evento_id=evento.id, stand_id=stand.id, token_sesion="a",
-                     vence_en=ahora() + timedelta(minutes=5), activa=True))
+    db.add(
+        Retencion(
+            evento_id=evento.id,
+            stand_id=stand.id,
+            token_sesion="a",
+            vence_en=ahora() + timedelta(minutes=5),
+            activa=True,
+        )
+    )
     await db.commit()
-    db.add(Retencion(evento_id=evento.id, stand_id=stand.id, token_sesion="b",
-                     vence_en=ahora() + timedelta(minutes=5), activa=True))
+    db.add(
+        Retencion(
+            evento_id=evento.id,
+            stand_id=stand.id,
+            token_sesion="b",
+            vence_en=ahora() + timedelta(minutes=5),
+            activa=True,
+        )
+    )
     with pytest.raises(IntegrityError):
         await db.commit()
     await db.rollback()
 
 
 async def test_confirmar_reserva_pasa_a_bloqueado_y_no_vence(db, evento, stands, paquetes):
-    empresa = _empresa(db, evento, 90)
+    empresa = await crear_empresa(db, evento, 90)
     operacion = await service.confirmar_reserva(
         db,
         datos=schemas.PeticionConfirmarReserva(
             empresa_id=empresa.id,
-            stands=_lineas([stands[0]], paquetes["Básico"].id),
+            stands=await _lineas([stands[0]], paquetes["Básico"].id),
             origen=Origen.WEB,
             token_sesion=None,
         ),
@@ -134,7 +141,7 @@ async def test_confirmar_reserva_pasa_a_bloqueado_y_no_vence(db, evento, stands,
 
 async def test_dos_reservas_del_mismo_stand_solo_gana_una(db, evento, stands, paquetes):
     """Criterio de aceptación de B1: «Reservas simultáneas: gana una»."""
-    empresas = [_empresa(db, evento, 91), _empresa(db, evento, 92)]
+    empresas = [await crear_empresa(db, evento, 91), await crear_empresa(db, evento, 92)]
 
     resultados, conflictos = [], []
     for empresa in empresas:
@@ -143,7 +150,7 @@ async def test_dos_reservas_del_mismo_stand_solo_gana_una(db, evento, stands, pa
                 await service.confirmar_reserva(
                     db,
                     datos=schemas.PeticionConfirmarReserva(
-                        empresa_id=empresa.id, stands=_lineas([stands[0]]), origen=Origen.WEB
+                        empresa_id=empresa.id, stands=await _lineas([stands[0]]), origen=Origen.WEB
                     ),
                     evento=evento,
                     actor=Actor.EMPRESA,
@@ -158,26 +165,44 @@ async def test_dos_reservas_del_mismo_stand_solo_gana_una(db, evento, stands, pa
     assert conflictos[0].codigo == "stand_reservado"
 
 
-async def test_un_stand_no_puede_estar_en_dos_operaciones_activas(db, evento, stands, admin, paquetes):
+async def test_un_stand_no_puede_estar_en_dos_operaciones_activas(
+    db, evento, stands, admin, paquetes
+):
     """Índice único parcial sobre operacion_stand (docs/04)."""
     from app.models.operaciones import Operacion
 
-    empresa = _empresa(db, evento, 93)
+    empresa = await crear_empresa(db, evento, 93)
 
     operaciones = []
     for n in range(2):
         op = Operacion(
-            evento_id=evento.id, codigo=f"OP-{n}", empresa_id=empresa.id,
-            ejecutivo_id=admin.id, fase=FaseOperacion.BLOQUEO, origen=Origen.LOCAL,
+            evento_id=evento.id,
+            codigo=f"OP-{n}",
+            empresa_id=empresa.id,
+            ejecutivo_id=admin.id,
+            fase=FaseOperacion.BLOQUEO,
+            origen=Origen.LOCAL,
         )
         db.add(op)
         await db.flush()
         operaciones.append(op)
-    db.add(OperacionStand(operacion_id=operaciones[0].id, stand_id=stands[0].id,
-                          precio_aplicado=Decimal("882.00"), activo=True))
+    db.add(
+        OperacionStand(
+            operacion_id=operaciones[0].id,
+            stand_id=stands[0].id,
+            precio_aplicado=Decimal("882.00"),
+            activo=True,
+        )
+    )
     await db.commit()
-    db.add(OperacionStand(operacion_id=operaciones[1].id, stand_id=stands[0].id,
-                          precio_aplicado=Decimal("882.00"), activo=True))
+    db.add(
+        OperacionStand(
+            operacion_id=operaciones[1].id,
+            stand_id=stands[0].id,
+            precio_aplicado=Decimal("882.00"),
+            activo=True,
+        )
+    )
     with pytest.raises(IntegrityError):
         await db.commit()
     await db.rollback()

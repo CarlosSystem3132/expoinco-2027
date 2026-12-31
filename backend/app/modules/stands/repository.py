@@ -1,4 +1,5 @@
 """Acceso a datos de stands, con bloqueo de fila para reservas simultáneas."""
+
 import uuid
 
 from sqlalchemy import select
@@ -46,9 +47,7 @@ async def bloquear_para_actualizar(db: AsyncSession, stand_ids: list[uuid.UUID])
     """
     if not stand_ids:
         return []
-    consulta = (
-        select(Stand).where(Stand.id.in_(stand_ids)).order_by(Stand.id).with_for_update()
-    )
+    consulta = select(Stand).where(Stand.id.in_(stand_ids)).order_by(Stand.id).with_for_update()
     return list((await db.scalars(consulta)).all())
 
 

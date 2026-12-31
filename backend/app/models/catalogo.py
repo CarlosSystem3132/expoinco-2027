@@ -1,4 +1,5 @@
 """Catálogo comercial: stands, paquetes, promociones, cuentas, FAQ y conocimiento."""
+
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -16,7 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import BaseModel, pk_uuid
+from app.models.base import BaseModel, columna_enum
 from app.models.enums import EstadoStand
 
 
@@ -47,7 +48,7 @@ class Stand(BaseModel):
     paquete_defecto: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("paquete.id", ondelete="SET NULL", use_alter=True), nullable=True
     )
-    estado: Mapped[EstadoStand] = mapped_column(nullable=False, default=EstadoStand.DISPONIBLE)
+    estado: Mapped[EstadoStand] = columna_enum(EstadoStand, default=EstadoStand.DISPONIBLE)
     habilitado: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     notas: Mapped[str | None] = mapped_column(String(500))
@@ -81,9 +82,7 @@ class PaqueteBeneficio(BaseModel):
     """Beneficios por cada stand incluido (posición 1, 2 o 3), RF-05."""
 
     __tablename__ = "paquete_beneficio"
-    __table_args__ = (
-        CheckConstraint("posicion_stand IN (1,2,3)", name="posicion_stand_valida"),
-    )
+    __table_args__ = (CheckConstraint("posicion_stand IN (1,2,3)", name="posicion_stand_valida"),)
 
     paquete_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("paquete.id", ondelete="CASCADE"), nullable=False

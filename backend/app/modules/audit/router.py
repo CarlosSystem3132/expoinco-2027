@@ -1,7 +1,9 @@
 """Auditoría: solo lectura y solo para el Admin (docs/03 «Auditoría», RF-12)."""
+
 import uuid
 
 from fastapi import APIRouter
+from fastapi.responses import PlainTextResponse
 
 from app.core.deps import DBSesion, SoloAdmin
 from app.modules.audit import service
@@ -41,3 +43,43 @@ async def listar_auditoria(
         }
         for r in registros
     ]
+
+
+@router.get("/admin/auditoria/exportar", response_class=PlainTextResponse)
+async def exportar_auditoria(
+    db: DBSesion,
+    admin: SoloAdmin,
+    desde: str | None = None,
+    hasta: str | None = None,
+    entidad: str | None = None,
+    limite: int = 1000,
+):
+    """Auditoría exportable en CSV, solo lectura (RF-12, docs/03 «Auditoría»)."""
+    import csv
+    import io
+
+    from app.modules.audit import service as auditoria_service
+
+    registros = await auditoria_service.listar(
+        db, desde=desde, hasta=hasta, entidad=entidad, limite=limite
+    )
+    salida = io.StringIO()
+    escritor = csv.writer(salida)
+    escritor.writerow(["fecha", "usuario", "accion", "entidad", "entidad_id", "detalle", "motivo"])
+    for r in registros:
+        escritor.writerow(
+            [
+                r.creado_en.isoformat(),
+                r.actor_nombre or "",
+                r.accion,
+                r.entidad,
+                r.entidad_id or "",
+                (r.despues or "")[:500],
+                r.motivo or "",
+            ]
+        )
+    return PlainTextResponse(
+        salida.getvalue(),
+        headers={"Content-Disposition": 'attachment; filename="auditoria.csv"'},
+        media_type="text/csv; charset=utf-8",
+    )

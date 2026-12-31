@@ -3,6 +3,7 @@
 Toma la URL de la base de la variable de entorno (docs/06). Las migraciones son
 versionadas y nunca se editan a mano una vez aplicadas (AGENTS.md).
 """
+
 import asyncio
 from logging.config import fileConfig
 

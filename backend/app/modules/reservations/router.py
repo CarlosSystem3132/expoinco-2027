@@ -1,11 +1,19 @@
-"""Rutas de retenciones y operaciones (RF-14, RF-42, RF-51)."""
+"""Rutas de retenciones y operaciones (RF-14, RF-42, RF-51, docs/05 §1)."""
+
 import uuid
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 
-from app.core.deps import AdminOEjecutivo, DBSesion, EventoActivo, SoloAdmin
-from app.modules.reservations import repository, schemas, service
-from app.modules.reservations.states import Actor, Disparador
+from app.core.deps import AdminOEjecutivo, DBSesion, EventoActivo
+from app.core.seguridad_publica import (
+    buscar_respuesta_previa,
+    exigir_tasa,
+    guardar_respuesta,
+    hash_ip,
+    validar_turnstile,
+)
+from app.models.enums import Rol
+from app.modules.reservations import repository, schemas, service, web_service
 
 router = APIRouter(tags=["reservas y ventas"])
 
@@ -29,20 +37,37 @@ async def liberar_retencion(token: str, db: DBSesion, stands: list[uuid.UUID] | 
 
 
 @router.post(
-    "/public/reservas", response_model=schemas.RespuestaOperacion, status_code=201, tags=["publico"]
+    "/public/reservas",
+    response_model=schemas.RespuestaReservaWeb,
+    status_code=201,
+    tags=["publico"],
 )
 async def confirmar_reserva_web(
-    datos: schemas.PeticionConfirmarReserva, db: DBSesion, evento: EventoActivo
+    datos: schemas.PeticionReservaWeb, db: DBSesion, evento: EventoActivo, request: Request
 ):
-    """Reserva confirmada desde la web: Disponible -> Bloqueado (docs/05 §1.5)."""
-    return await service.confirmar_reserva(
-        db, datos=datos, evento=evento, actor=Actor.EMPRESA
-    )
+    """Flujo completo de docs/05 §1: retención, duplicados, bloqueo, constancia y wa.me."""
+    ip = request.client.host if request.client else "desconocida"
+    ip_hash = hash_ip(ip)
+    exigir_tasa(f"reserva:{ip_hash}", maximo=10, ventana_segundos=600)
+    await validar_turnstile(datos.turnstile_token, ip)
+
+    clave = request.headers.get("Idempotency-Key")
+    previa = buscar_respuesta_previa(clave, "POST /public/reservas")
+    if previa is not None:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(status_code=previa[0], content=previa[1])
+
+    resultado = await web_service.confirmar_reserva_web(db, datos=datos, evento=evento, ip=ip)
+    guardar_respuesta(clave, "POST /public/reservas", 201, resultado)
+    return resultado
 
 
 @router.post("/operaciones", response_model=schemas.RespuestaOperacion, status_code=201)
 async def iniciar_venta(
-    datos: schemas.PeticionIniciarNegociacion, db: DBSesion, usuario: AdminOEjecutivo,
+    datos: schemas.PeticionIniciarNegociacion,
+    db: DBSesion,
+    usuario: AdminOEjecutivo,
     evento: EventoActivo,
 ):
     """Venta directa desde el plano: Disponible -> En negociación (docs/07)."""
@@ -52,7 +77,7 @@ async def iniciar_venta(
 @router.get("/operaciones", response_model=list[schemas.RespuestaOperacion])
 async def listar_operaciones(db: DBSesion, usuario: AdminOEjecutivo, evento: EventoActivo):
     """El ejecutivo ve solo las suyas; el Admin, todas (docs/07)."""
-    ejecutivo_id = None if usuario.rol.value == "admin" else usuario.id
+    ejecutivo_id = None if usuario.rol == Rol.ADMIN else usuario.id
     return await repository.operaciones_vigentes(db, evento_id=evento.id, ejecutivo_id=ejecutivo_id)
 
 
@@ -69,18 +94,25 @@ async def obtener_operacion(operacion_id: uuid.UUID, db: DBSesion, usuario: Admi
 
 @router.post("/operaciones/{operacion_id}/transicion", response_model=schemas.RespuestaOperacion)
 async def transicion(
-    operacion_id: uuid.UUID, datos: schemas.PeticionTransicion, db: DBSesion,
+    operacion_id: uuid.UUID,
+    datos: schemas.PeticionTransicion,
+    db: DBSesion,
     usuario: AdminOEjecutivo,
 ):
     return await service.aplicar_transicion(
-        db, operacion_id=operacion_id, disparador=datos.disparador, usuario=usuario,
+        db,
+        operacion_id=operacion_id,
+        disparador=datos.disparador,
+        usuario=usuario,
         motivo=datos.motivo,
     )
 
 
 @router.post("/operaciones/{operacion_id}/extender", response_model=schemas.RespuestaOperacion)
 async def extender(
-    operacion_id: uuid.UUID, db: DBSesion, usuario: AdminOEjecutivo,
+    operacion_id: uuid.UUID,
+    db: DBSesion,
+    usuario: AdminOEjecutivo,
     motivo: str | None = None,
 ):
     return await service.extender_negociacion(
@@ -90,7 +122,9 @@ async def extender(
 
 @router.post("/operaciones/{operacion_id}/cancelar", response_model=schemas.RespuestaOperacion)
 async def cancelar(
-    operacion_id: uuid.UUID, datos: schemas.PeticionTransicion, db: DBSesion,
+    operacion_id: uuid.UUID,
+    datos: schemas.PeticionTransicion,
+    db: DBSesion,
     usuario: AdminOEjecutivo,
 ):
     return await service.cancelar_negociacion(

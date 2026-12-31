@@ -1,4 +1,5 @@
 """Inventario de stands. Solo la API modifica stands, precios, pagos y ventas (AGENTS.md)."""
+
 import uuid
 from decimal import Decimal
 
@@ -57,8 +58,13 @@ async def crear_stand(db: AsyncSession, *, datos, actor: Usuario, evento_id: uui
         await db.rollback()
         raise error_conflicto("codigo_duplicado", f"Ya existe el stand {datos.codigo}.") from None
     auditoria.anotar(
-        db, actor=actor, accion="crear_stand", entidad="stand", entidad_id=stand.id,
-        despues=stand, evento_id=evento_id,
+        db,
+        actor=actor,
+        accion="crear_stand",
+        entidad="stand",
+        entidad_id=stand.id,
+        despues=stand,
+        evento_id=evento_id,
     )
     await db.commit()
     return stand
@@ -92,8 +98,12 @@ async def crear_lote(db: AsyncSession, *, datos, actor: Usuario, evento_id: uuid
         )
         creados += 1
     auditoria.anotar(
-        db, actor=actor, accion="cargar_stands", entidad="stand",
-        despues={"creados": creados, "omitidos": omitidos}, evento_id=evento_id,
+        db,
+        actor=actor,
+        accion="cargar_stands",
+        entidad="stand",
+        despues={"creados": creados, "omitidos": omitidos},
+        evento_id=evento_id,
     )
     await db.commit()
     return creados, omitidos, codigos_omitidos
@@ -129,8 +139,14 @@ async def editar_stand(db: AsyncSession, *, stand_id: uuid.UUID, datos, actor: U
         setattr(stand, campo, valor)
     stand.version += 1
     auditoria.anotar(
-        db, actor=actor, accion="editar_stand", entidad="stand", entidad_id=stand.id,
-        antes=antes, despues=stand, motivo=datos.notas,
+        db,
+        actor=actor,
+        accion="editar_stand",
+        entidad="stand",
+        entidad_id=stand.id,
+        antes=antes,
+        despues=stand,
+        motivo=datos.notas,
     )
     await db.commit()
     return stand
@@ -146,7 +162,8 @@ async def habilitar_stand(
     if not habilitado and stand.estado != EstadoStand.DISPONIBLE:
         raise APIError(
             "stand_ocupado",
-            "Solo puede inhabilitarse un stand que esté Disponible. Libérelo o cancele la venta antes.",
+            "Solo puede inhabilitarse un stand que esté Disponible. "
+            "Libérelo o cancele la venta antes.",
             409,
             {"estado_actual": stand.estado.value},
         )
@@ -154,9 +171,14 @@ async def habilitar_stand(
     stand.habilitado = habilitado
     stand.version += 1
     auditoria.anotar(
-        db, actor=actor,
+        db,
+        actor=actor,
         accion="habilitar_stand" if habilitado else "inhabilitar_stand",
-        entidad="stand", entidad_id=stand.id, antes=antes, despues=stand, motivo=motivo,
+        entidad="stand",
+        entidad_id=stand.id,
+        antes=antes,
+        despues=stand,
+        motivo=motivo,
     )
     await db.commit()
     return stand
