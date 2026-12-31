@@ -109,6 +109,8 @@ Estos se entregan como variables de entorno al desplegar. Bloquean el cierre de 
 | T13 | Interfaz, mensajes, errores y nombres de tabla en español, como en `04` |
 | T14 | Secretos solo en variables de entorno o cifrados en la base. Ningún secreto en el repositorio ni en los logs |
 | T15 | Ningún dato real ni `DEMO` se siembra en producción. Los datos de prueba viven solo en las pruebas automatizadas, conforme a D7 |
+| T16 | El panel Admin vive en `frontend/panel/` como app Astro independiente, con sus propias dependencias y compilación, desplegable en `panel.dominio` (`docs/13`: «frontend/ (Astro: sitio y panel admin)»; `docs/06`: «App Astro con islas interactivas en panel.dominio»). Mismas versiones de Astro y React que el sitio. La URL de la API se toma de `PUBLIC_API_URL`; nunca se escribe en el código |
+| T17 | El token de renovación viaja como cookie httpOnly (`expoinco_refresh`, ruta `/v1/auth`, SameSite=Lax, segura en producción) conforme a `docs/06` «Despliegue», y además en el cuerpo de la respuesta para la app del ejecutivo, que no usa cookies. `/auth/refresh` y `/auth/logout` aceptan el token del cuerpo o de la cookie |
 
 ## 6. Preguntas abiertas
 

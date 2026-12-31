@@ -660,3 +660,374 @@ La prueba se ejecutó 10 veces seguidas sin ningún fallo (no es frágil). `test
 | Aprobación del contrato OpenAPI por el propietario | Cierre del backend |
 | Ejecutar `test_07` contra PostgreSQL y registrar la aprobación de B1 | Propietario |
 | Pruebas contra Render, Neon, R2, relay y programador reales (T4) | Al desplegar |
+
+---
+
+## Entrada 14 · 2026-12-31 · Fase W1 Panel base
+
+**Encargo.** «Arranca con W1» — primera fase de interfaces según `docs/10`. A mitad de la fase el propietario añadió la regla: no instalar nada más en el entorno de trabajo.
+
+**Alcance según `docs/10`.** W1 Panel base: «Acceso, configuración, inventario, paquetes, ejecutivos, cuentas y QR». Criterio de aceptación: «El Admin carga los 52 stands y crea ejecutivos». RF cubiertos: 03, 05, 08, 11, 34. La web existente es W4 y la app del ejecutivo es A1: no forman parte de W1.
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Soporte de sesión para navegador en la API (T17): el token de renovación viaja además como cookie httpOnly `expoinco_refresh` (ruta `/v1/auth`, SameSite=Lax, segura en producción); `/auth/refresh` y `/auth/logout` aceptan el token del cuerpo (app) o de la cookie (panel y sitio); el cuerpo conserva el token para la app | `docs/06` «Despliegue» |
+| 2 | App Astro independiente en `frontend/panel/` (T16), con las versiones de Astro y React previstas para el sitio; `PUBLIC_API_URL` como única configuración; paleta y tipografía de la marca (dorado `#F5B301`, oscuro `#3A3A3A`, Montserrat y Fira Sans) | `docs/13`, `docs/11 §11.4` |
+| 3 | Acceso: login con el diseño de marca, cambio de contraseña obligatorio en el primer inicio (la API revoca las sesiones), cierre de sesión, guarda de sesión con renovación por cookie y guarda de rol (el ejecutivo recibe 403 y se le explica) | RF-03, `docs/11 §11.6`, T6 |
+| 4 | Plano e inventario: plano con los cinco estados, leyenda, filtros por sector y estado, resumen por estado, detalle con historial de operaciones, alta y edición de stands (con `version`), inhabilitar y habilitar con motivo, y «Cargar 52 stands» en un lote idempotente (S01 a S52, 9 m², precio por m² editable; sectores propios o 13 de 4) | RF-03, criterio de W1 |
+| 5 | Paquetes: tabla con precios de `docs/07` y `docs/11 §7.1`, creación y edición con beneficios por stand incluido ordenables, activar y desactivar, reordenar, y eliminación que explica el rechazo `paquete_con_ventas` | RF-05 |
+| 6 | Ejecutivos: crear (contraseña visible una sola vez), editar, bloquear y reactivar, restablecer contraseña (generada o escrita, visible una vez), dar de baja con reasignación total e informe del resultado en una sola operación (RF-47) y carga y ventas por ejecutivo desde `/v1/admin/inicio` | RF-03, RF-47, criterio de W1 |
+| 7 | Cuentas y QR: registro y edición de cuentas, imagen QR PNG/JPG como archivo privado, activación y desactivación, aviso de «QR por vencer» y vista de la imagen solo con sesión | RF-34, RF-35, RNF-10 |
+| 8 | Configuración en 8 pestañas: empresa, horario, evento, reservas (con los valores vigentes que usa el sistema), pagos (tipo de cambio, descuento máximo, fecha límite de saldo), rubros (alta y activación), textos legales y cláusulas, y web. Nada precargado: el Admin registra los datos legales, el NIT y las cláusulas | RF-08, RF-11, `docs/11 §11.3` y `§11.4` |
+
+### Errores reales encontrados y corregidos durante la fase
+
+| # | Error | Cómo apareció |
+|---|---|---|
+| 1 | Línea inválida `constSECTORES_POR_DEFECTO` en el modal de carga de lote | Revisión del archivo antes del type-check |
+| 2 | El humo de aceptación no adjuntaba la sesión: la API devuelve el `access_token` en el cuerpo y el panel lo envía como `Bearer`; el humo se corrigió para replicar exactamente a `src/lib/auth.ts` | Humo W1, paso 2 |
+
+### Decisiones técnicas e interpretaciones (vigentes salvo veto)
+
+| Decisión | Motivo |
+|---|---|
+| T16 y T17 quedaron asentadas en `docs/14` §5 | El panel es una app Astro aparte con sus dependencias; la cookie httpOnly es la vía de renovación del navegador según `docs/06` |
+| El access token vive solo en memoria en el panel; nunca en localStorage ni en cookies legibles | `docs/06` «seguridad de la API» |
+| «Cargar 52 stands» genera S01 a S52 en 13 sectores de 4 si el Admin no escribe sectores propios, y la repetición omite los existentes | Criterio de W1 y alta de 52 stands de 9 m² de `docs/11`; idempotencia |
+| La baja de ejecutivo se ofrece en W1 con reasignación obligatoria | RF-47 ya estaba en la API desde B2; la interfaz solo la expone |
+
+**Evidencia.**
+
+| Comprobación | Resultado |
+|---|---|
+| Criterio de aceptación de W1 por HTTP, con el contrato exacto que usan las islas | 33 de 33 pasos en verde: login del Admin; carga de los 52 stands; repetición sin duplicar; alta, edición, inhabilitación e historial de stand; alta, edición, bloqueo, reactivación y restablecimiento de contraseña de ejecutivo; primer inicio del ejecutivo con cambio obligatorio; inicio, paquetes, configuración, parámetros, rubros, cuentas, alta de rubro, guardado de sección, registro de cuenta, creación de paquete y cierre de sesión |
+| Type-check estricto del código del panel (`tsc --strict`) | 0 errores en `src/lib` y las 6 islas |
+| `pytest` del backend tras T17 | 218 pasan, 1 omitida (concurrencia contra PostgreSQL) |
+| `ruff` y `mypy` sobre lo tocado | 0 errores |
+
+**Limitación del entorno.** A mitad de la fase el propietario ordenó no instalar nada más en el entorno. La instalación de `node_modules` del panel había quedado interrumpida (paquete `astro` incompleto), por lo que `astro build` y `astro dev` no pudieron ejecutarse aquí. El código quedó verificado con el compilador de TypeScript disponible en el sistema y el contrato completo contra la API. En una máquina con red, `npm install && npm run build` en `frontend/panel/` compila el panel; la primera ejecución debe confirmar el renderizado.
+
+**Pendiente.**
+
+| Pendiente | Fase |
+|---|---|
+| `npm install && npm run build` del panel en una máquina con red y revisión visual | Propietario o entorno de despliegue |
+| Ejecutar `test_07` contra PostgreSQL y registrar la aprobación de B1 | Propietario |
+| Aprobación del contrato OpenAPI por el propietario | Cierre del backend |
+
+---
+
+## Entrada 15 · 2026-12-31 · Fase W2 Panel de operación
+
+**Encargo.** «Continua con W2.» con la regla vigente de no instalar nada en el entorno.
+
+**Alcance según `docs/10`.** W2 Panel de operación: «Empresas, reservas y ventas, pagos, excepciones, plantillas y envíos». Criterio de aceptación: «Venta en cuotas y al contado con cuenta y QR; anulación y conciliación desde el panel». RF cubiertos: 02, 04, 06, 07, 45-49.
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Isla Empresas: lista con búsqueda, filtros por estado y «sin asignar»; alta con asignación automática, fija o sin asignar; ficha flotante con resumen, seguimiento (registrar y ver), ventas, reasignar, descartar con motivo y limpiar seguimiento; importación CSV en 4 pasos (modelo, carga ≤5 MB, reparto, vista previa con válidas/duplicadas/errores y confirmación); exportación CSV | RF-02, docs/03 |
+| 2 | Isla Reservas y ventas: lista con filtro por fase; venta directa del formulario de `docs/03 §4` (empresa existente o nueva, stands del plano con Básico u Oro o paquete familiar, contado o 2 cuotas, descuento, ajuste de total del Admin con motivo, ejecutivo que cerró); detalle con stands, saldo, pagos y acciones por fase (iniciar negociación, extender, cambiar stand, cancelación parcial de paquete, cancelar, documentos) | RF-04, RF-44, RF-48 |
+| 3 | Registro de pago desde el detalle con cuenta bancaria y QR a la vista, comprobante obligatorio (PDF/JPG/PNG) y número de transacción; la primera cuota deja la venta en reserva y el pago completo en venta; pagos en Bs con el tipo de cambio del Admin guardado en cada pago | RF-49, criterio de W2 |
+| 4 | Isla Pagos: bandeja de conciliación que reúne los pagos de todas las operaciones, con pendientes, todos y anulados; conciliar, observar con motivo, anular con motivo y devolución con monto y motivo | RF-45, RF-46, criterio de W2 |
+| 5 | Isla Plantillas: lista con versiones y estado; crear con bloques (texto, texto con formato, cláusula bloqueable), inserción de variables del catálogo permitido, publicar, restaurar, archivar, predeterminar, nueva versión; y tema de marca con colores de EXPOINCO | RF-06, docs/09 |
+| 6 | Isla Envíos: cola con filtros y reintento de fallidos; exclusiones de correos, dominios y teléfonos con alta y baja; cuenta de envío con contraseña que solo se escribe, tope diario, calentamiento y correo de prueba | RF-07, docs/09 |
+
+### Errores reales encontrados y corregidos durante la fase
+
+| # | Error | Cómo apareció |
+|---|---|---|
+| 1 | Fases de operación mal nombradas en la isla (`reservado/vendido` son estados del stand; la operación usa `reserva/venta`, docs/04) | Humo W2, paso 22 |
+| 2 | `extender_negociacion` comparaba datetime ingenuo de SQLite con uno consciente de zona | Humo W2 (TypeError 500) |
+| 3 | La respuesta de operación nunca llevaba el código de los stands en sus líneas | Humo W2 y repro aislado |
+| 4 | Tras `cambiar-stand` la respuesta no incluía la línea nueva: la relación quedaba cacheada en el mapa de identidad de SQLAlchemy; se resolvió con `populate_existing` (no con `expire()`, que en asíncrono dispara cargas perezosas implícitas) | Humo W2 y repro aislado |
+| 5 | `cancelacion_parcial` rompía con `MissingGreenlet`: `paquete_destino.beneficios` es relación perezosa y disparaba un autoflush implícito (error latente desde B2); se carga con `selectinload` | Humo W2 y repro aislado |
+| 6 | `cancelar` por HTTP exigía un `disparador` que el servicio deriva solo: cuerpo propio `PeticionCancelar` con solo motivo | Humo W2 |
+| 7 | El listado de pagos ocultaba los anulados; ahora los devuelve con su bandera, motivo y devolución (`incluir_anulados=false` conserva el comportamiento anterior) | Humo W2: la isla de Pagos necesita ver anulaciones |
+| 8 `/v1/operaciones` solo devolvía vigentes: el panel no podía ver ventas ni canceladas; ahora acepta `incluir_cerradas=true` y `fase=`, sin cambiar el defecto que usa la app | Humo W2 |
+| 9 | Generar documento con operación rompía con `MissingGreenlet`: la operación se cargaba sin sus líneas; ahora con `selectinload` | Humo W2 |
+| 10 | Variables de plantilla: el panel ofrecía `{{empresa}}` suelto, pero la API exige el formato `{{grupo.campo}}` de `docs/09`; el catálogo del panel se sustituyó por el permitido completo | Humo W2 (422 `variable_no_permitida`) |
+| 11 | El panel ofrecía cancelación parcial sin paquete; la regla de `docs/07` es «cancelación parcial de un paquete» y con un solo stand restante exige paquete destino: la interfaz lo pide | Humo W2 (409 y 422 de la API) |
+| 12 | `populate_existing` devolvió fechas sin zona desde SQLite y rompió `test_12`: las fechas de la operación se normalizan a UTC al recargar, mismo criterio que `vencida()` | Suite completa tras el arreglo 4 |
+
+### Decisiones técnicas e interpretaciones (vigentes salvo veto)
+
+| Decisión | Motivo |
+|---|---|
+| Las excepciones de venta viven en el detalle de la operación y en la isla de Pagos, no en una pantalla aparte | `docs/03` las lista dentro de «Reservas y ventas»; `docs/06` las agrupa bajo «Excepciones» |
+| La bandeja de Pagos se arma recorriendo las operaciones con `incluir_cerradas=true` | La API lista pagos por operación; un listado global queda como mejora si el propietario lo pide |
+| El editor de plantillas solo inserta variables del catálogo permitido | La API rechaza cualquier otra (docs/09); evitar errores es mejor que explicarlo |
+| Los estados de la cola de envíos son los de la API (`en_cola`, `enviado`, `fallido`, `cancelado`) | `EstadoEnvio` en `docs/04` |
+
+**Evidencia.**
+
+| Comprobación | Resultado |
+|---|---|
+| Criterio de aceptación de W2 por HTTP, con el contrato exacto de las islas | 62 de 62 pasos en verde: cuenta con QR; empresa con asignación automática y sin asignar; ficha, seguimiento, reasignación; importación CSV en dos pasos con errores; exportación y modelo; **venta en cuotas** con primera cuota en bolivianos con cuenta y QR (TC 6,96 guardado) → reserva → segunda cuota → venta; **venta al contado** con cuenta y QR → venta; **conciliación y observación desde el panel**; **anulación con recálculo de estado y retroceso del stand**; rechazo de transacción repetida y de pago sin saldo; devolución con motivo; extender, cambiar stand, cancelación parcial de paquete con destino Básico y cancelación con liberación; propuesta PDF generada, descargada y enviada a la cola; plantillas con cláusula bloqueada, publicación, predeterminada y versión nueva; tema de marca; exclusiones; cuenta de envío |
+| Humo de W1 tras los cambios | 33 de 33 en verde |
+| `pytest` del backend | 218 pasan, 1 omitida (PostgreSQL) |
+| `ruff` y `mypy` | 0 errores en lo tocado |
+| Type-check estricto del panel | 0 errores en las 11 islas |
+
+**Pendiente.**
+
+| Pendiente | Fase |
+|---|---|
+| `npm install && npm run build` del panel en una máquina con red y revisión visual | Propietario o entorno de despliegue |
+| Ejecutar `test_07` contra PostgreSQL y registrar la aprobación de B1 | Propietario |
+| Aprobación del contrato OpenAPI por el propietario (3 rutas ampliadas en W2: parámetros de `/operaciones` y de listado de pagos, cuerpo de `/cancelar`) | Cierre del backend |
+
+---
+
+## Entrada 16 · 2026-12-31 · Fase W3 Panel de control
+
+**Encargo.** «Continua con W3.» con la regla vigente de no instalar nada en el entorno.
+
+**Alcance según `docs/10`.** W3 Panel de control: «Inicio, chat y FAQ, reportes, auditoría, promociones, comunicados y agente del Admin». Criterios de aceptación: «Indicadores coinciden con los datos; nada se aplica sin aprobación». RF cubiertos: 01, 09, 10, 12, 38, 39, 40.
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Isla Inicio: stands por estado y ocupación, ventas y anticipos, embudo de seguimiento, carga por ejecutivo con metas (cumplida cuando alcanza) y las cinco alertas con contador; el clic en cada alerta abre el recurso en el panel | RF-01 |
+| 2 | Isla Reportes: ocupación por sector, ventas y cobros (por mes, conciliado, pendiente, observado, saldos), embudo y desempeño, con exportación CSV de cada uno; y pestaña de Respaldos con generación, descarga y restauración conservadora | RF-12, RF-07, RF-11 |
+| 3 | Isla Auditoría: registros con fecha, usuario, acción, entidad y motivo; filtros por entidad, acción y fechas; detalle con antes y después; paginación y exportación CSV; solo lectura | RF-12, docs/03 |
+| 4 | Isla Chat y FAQ: preguntas con alta, edición, activación y «Probar» (qué respondería el chat); configuración del chat del sitio (mensaje sin coincidencia, caracteres, mensajes por IP y ventana); historial con fecha, intención, derivación y conversación completa | RF-09, RF-16 |
+| 5 | Isla Promociones y comunicados: promociones con crear, editar, activar y desactivar (tipo porcentaje o monto, stands, fechas, vigencia); comunicados a todos los ejecutivos o a uno, que llegan como notificación a la app | RF-11, RF-27 |
+| 6 | Isla Agentes IA con las cuatro pestañas de `docs/03`: Bandeja (resumen diario y propuestas por área con motivo y datos usados; aprobar con su efecto, editar y descartar; «Analizar ahora»), Ajustes (nivel, hora y cupo), Proveedores del Admin (claves que solo se escriben, prioridad y modelo; estado con consumo diario; las claves nunca se devuelven) y Gobierno (conocimiento oficial con reglas obligatorias, proveedores permitidos y límites, consulta auditada de conversaciones comerciales) | RF-38, RF-39, RF-40, RF-10 |
+| 7 | Menú del panel completo: las quince secciones de `docs/03 §1` activas; la raíz lleva a Inicio | docs/03 |
+
+### Errores reales encontrados y corregidos durante la fase
+
+| # | Error | Cómo apareció |
+|---|---|---|
+| 1 | El panel filtraba la bandeja por estado «pendiente», pero la API crea las propuestas en estado «propuesta» (las resueltas pasan a aprobada, editada o descartada); corregidos filtro, insignias y acciones de la isla y del humo | Humo W3, paso 24 |
+| 2 | `docs/03` pide filtros de fecha y acción en Auditoría, pero el listado solo aceptaba entidad y actor (la exportación sí aceptaba fechas); el listado ahora acepta `accion`, `desde` y `hasta` | Revisión de contrato antes del humo |
+
+### Decisiones técnicas e interpretaciones (vigentes salvo veto)
+
+| Decisión | Motivo |
+|---|---|
+| «Promociones y comunicados» es una pantalla propia del menú | `docs/03` las lista dentro de Configuración, pero `docs/10` W3 las nombra como entrega; una isla propia las hace visibles y deja Configuración para los datos base |
+| La pestaña de Respaldos vive en Reportes | `docs/03` la sitúa en Configuración; se ofrece también en Reportes por cercanía con los datos. Si el propietario la prefiere en Configuración, se mueve |
+| «Notificaciones (destino, nombre, detalle, desactivar)» de `docs/03` se implementó como publicación de comunicados con destino; no existe en la API un catálogo de destinos de notificación que desactivar | La API de B5 expone comunicados y notificaciones por usuario; un catálogo de destinos queda como mejora si se pide |
+| «Probar proveedor» no se ofrece: la API no tiene ruta de prueba de claves de IA; el estado muestra qué proveedor tiene clave y el consumo | No inventar rutas fuera del contrato aprobado; queda anotado como mejora |
+| La edición de una propuesta envía el contenido editado y el motivo, y la API la aplica en el mismo paso («editar» es resolver con cambios) | Contrato de `docs/08` y B5 |
+
+**Evidencia.**
+
+| Comprobación | Resultado |
+|---|---|
+| «Indicadores coinciden con los datos» por HTTP | Verificado con datos sembrados y consultas independientes: total, disponibles y vendidos del inicio coinciden con el plano; número y monto de ventas coinciden con `/operaciones?fase=venta`; anticipos coinciden con los pagos; la alerta de empresa sin asignar coincide (1); el reporte de ocupación coincide con el plano y sus sectores suman 52; el embudo y el desempeño de los reportes son idénticos a los del inicio |
+| «Nada se aplica sin aprobación» por HTTP | «Analizar ahora» generó 3 propuestas que quedaron en estado «propuesta» con motivo y datos usados, **sin ningún efecto** (notificaciones 0→0, auditoría sin acciones ajenas); aprobar una ejecutó su efecto («Cartera repartida por equidad: 1 empresa reasignadas») y quedó en la auditoría; descartar otra no aplicó nada |
+| Recorrido completo de las islas | FAQ con prueba y activación (el sitio solo ve activas), configuración e historial del chat, promociones con vigencia, comunicado recibido por el ejecutivo, clave de IA guardada sin devolverse jamás, conocimiento oficial consumido por las apps, proveedores permitidos y límites, conversaciones auditadas, respaldo generado |
+| Humo W3 | 55 de 55 pasos en verde |
+| Regresión | `pytest` 218 pasan, 1 omitida; `ruff` y `mypy` 0 errores; humos W1 33/33 y W2 62/62; type-check estricto del panel 0 errores en 17 componentes |
+
+**Pendiente.**
+
+| Pendiente | Fase |
+|---|---|
+| `npm install && npm run build` del panel en una máquina con red y revisión visual | Propietario o entorno de despliegue |
+| Ejecutar `test_07` contra PostgreSQL y registrar la aprobación de B1 | Propietario |
+| Aprobación del contrato OpenAPI por el propietario (en W3 se ampliaron los filtros de `/admin/auditoria`) | Cierre del backend |
+| Decidir si Respaldos va en Configuración además de Reportes, y si se quiere catálogo de destinos de notificación y «probar proveedor de IA» | Propietario |
+
+---
+
+## Entrada 17 · 2026-12-31 · Fase W4 Sitio público
+
+**Encargo.** «Continua con W4.» con la regla vigente de no instalar nada en el entorno.
+
+**Alcance según `docs/10`.** W4 Sitio público: «Conexión de la web existente: plano, reserva, WhatsApp, chat, constancia». Criterio de aceptación: «Reserva por stand y por paquete visible en el panel; la retención se libera al cancelar o vencer». RF cubiertos: 13-17, 51.
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Cliente de la API pública (`src/lib/api.ts`): solo rutas `/v1/public`, `PUBLIC_API_URL` como única configuración, token de sesión anónimo para la retención | T16, RF-51 |
+| 2 | Plano en vivo (`InteractivePlano.tsx` reescrito conservando el mapa SVG y los estilos del sitio): estados Disponible, Reservado y Vendido desde la API con refresco cada 60 s; selección por stand (sin máximo, Básico por defecto u Oro) o por paquete (Oro 1, Platino 2, Diamante 3, cantidad exacta); «Continuar reserva» retiene 10 minutos con cuenta regresiva; cancelar libera de inmediato; formulario de `docs/03 §2`; resultado con código, total referencial, ejecutivo, constancia y `wa.me` con el texto exacto del paso 8 y botón «Abrir WhatsApp» | RF-13, RF-14, RF-15, RF-51, docs/05 §1 |
+| 3 | Paquetes en vivo (`PackagesLive.tsx`): Oro, Platino y Diamante desde la API con sus beneficios y precios editables por el Admin; el Básico no se anuncia; promociones vigentes leídas de la API; respaldo con los valores publicados si la API no responde | RF-17, docs/11 §11.3 |
+| 4 | Botón flotante de WhatsApp con formulario (`WhatsappFlotante.tsx`): empresa, contacto, correo, rubro, país, WhatsApp y consulta; la API asigna por equidad y devuelve el `wa.me` del ejecutivo con referencia; si el navegador bloquea la apertura queda «Abrir WhatsApp»; sin números fijos en el sitio | RF-15, docs/05 §2 |
+| 5 | Chat web (`ChatWeb.tsx`): FAQ activas como sugerencias, respuesta desde las FAQ sin IA; sin coincidencia, mensaje por defecto y formulario corto (origen `chat`) que devuelve el mismo `wa.me` con su botón | RF-16, docs/05 §3 |
+| 6 | Evento en vivo (`EventoVivo.tsx`): fechas y cuenta regresiva tomadas de la API; los textos publicados quedan como respaldo | RF-17 |
+| 7 | La página existente se conserva: se reemplazaron solo las islas conectadas y el enlace fijo de WhatsApp por el flujo con asignación | `docs/03 §2` «no se reconstruye» |
+
+### Errores reales encontrados y corregidos durante la fase
+
+| # | Error | Cómo apareció |
+|---|---|---|
+| 1 | **El paquete familiar se cobraba una vez por stand**: Platino con 2 stands daba 5.700 en vez de 2.850, tanto en la reserva web como en la venta del panel. `docs/07` manda que «el precio del paquete reemplaza el de sus stands (no se suma)» y `docs/05 §1` que «el precio del paquete incluye los stands». Se corrigió `_asociar_stands` (reparte el precio del paquete entre las líneas del grupo y llena la columna `grupo_paquete`, prevista en `docs/04` y nunca usada), la cancelación parcial y el cambio de stand; las pruebas de B2 que codificaban el cobro doble (Diamante 3 × 3.800 = 11.400) se actualizaron al comportamiento documentado (3.800 una vez) | Humo W4 (paso 22) |
+| 2 | El formulario corto del chat enviaba sin `contacto_nombre` ni `pais`, y la API los exige en el contacto web | Humo W4 (422) |
+| 3 | El humo consultaba la constancia con una expresión mal formada y la retención vencida sobre un registro ya liberado | Humo W4 (dos pasos) |
+
+### Decisiones técnicas e interpretaciones (vigentes salvo veto)
+
+| Decisión | Motivo |
+|---|---|
+| El plano de la web traduce los estados internos a los tres públicos (Disponible, Reservado, Vendido); bloqueado, en negociación y retenido se muestran como «Reservado» | `docs/07` «la web solo conoce Disponible, Reservado y Vendido» |
+| El precio del paquete familiar se reparte en partes iguales entre las líneas de su grupo | Mantiene que la suma de líneas sea el total de la operación y da precio a cada línea en documentos y recálculos; los céntimos de diferencia van a la primera línea |
+| Los contactos del chat envían país «Bolivia» por defecto | El formulario corto de `docs/05 §3` pide solo empresa y WhatsApp; el esquema de contacto exige país |
+| Sin API, el plano no afirma disponibilidad y los paquetes muestran los valores publicados del sitio | Coherente con RNF-06 y con la regla de no inventar datos |
+| La verificación de tipos de las islas del sitio usa los tipos de React ya instalados en el panel y un `tsconfig.islas.json` propio | La raíz del sitio no tiene `node_modules` y la regla prohíbe instalar |
+
+**Evidencia.**
+
+| Comprobación | Resultado |
+|---|---|
+| «Reserva por stand y por paquete visible en el panel» por HTTP | Reserva por stand (S03 con Oro y S04 con Básico): código OP-000001, total 2.682, bloqueo que no vence, empresa creada con ejecutivo, seguimiento con constancia, aviso «Nueva reserva web» al ejecutivo y operación visible en el panel con los códigos S03 y S04. Reserva por paquete Platino sobre S05 y S06: total 2.850 (una sola vez), visible en el panel con ambas líneas apuntando al paquete. Cancelar desde el panel devolvió los stands a Disponible en la web |
+| «La retención se libera al cancelar o vencer» por HTTP | Retención de dos stands 10 minutos; para el resto de visitantes aparecen «Reservado»; si uno no está libre no retiene ninguno («Stand reservado, seleccione otro»); cancelar libera los dos de inmediato; una retención vencida vuelve a Disponible y otro visitante puede retenerla |
+| WhatsApp y chat | Formulario flotante devuelve el `wa.me` del ejecutivo asignado con referencia y «Abrir WhatsApp»; el contacto queda en el panel asignado; el chat responde desde la FAQ y, sin coincidencia, ofrece el formulario corto cuyo envío devuelve el mismo `wa.me` |
+| Constancia | PDF generado desde la plantilla publicada y enlace temporal que resuelve públicamente |
+| Humo W4 | 41 de 41 pasos en verde |
+| Regresión | `pytest` 218 pasan, 1 omitida (dos aserciones de `test_13` actualizadas a `docs/07`); `ruff` y `mypy` 0 errores; humos W1 33/33, W2 62/62, W3 55/55; type-check estricto 0 errores en las 5 islas nuevas del sitio y en los 17 componentes del panel |
+
+**Pendiente.**
+
+| Pendiente | Fase |
+|---|---|
+| `npm install && npm run build` del sitio y del panel en una máquina con red, y revisión visual (el mapa SVG y las islas nuevas deben verse juntos) | Propietario o entorno de despliegue |
+| Ejecutar `test_07` contra PostgreSQL y registrar la aprobación de B1 | Propietario |
+| Aprobación del contrato OpenAPI por el propietario | Cierre del backend |
+| Confirmar el número de WhatsApp del sitio antiguo (59168166068) frente al de reservas (59178873090): el flujo nuevo ya no usa ninguno fijo, pero el pie y otros enlaces del sitio publicado podrían conservarlos | Propietario |
+
+---
+
+## Entrada 18 · 2026-12-31 · Auditoría integral de P0 a W4
+
+**Encargo.** «Realiza tests a todo lo desarrollado hasta ahora desde P0. Revisa código duplicado, redundante, huecos, errores, etc.» con la regla vigente de no instalar nada.
+
+### 1. Pruebas ejecutadas sobre todo lo desarrollado
+
+| Comprobación | Resultado |
+|---|---|
+| Suite automatizada del backend (`pytest`, pruebas de B1 a B5 más las nuevas) | **231 pasan, 1 omitida** (concurrencia contra PostgreSQL, `test_07`) — 5 archivos nuevos desde la auditoría |
+| Humos de aceptación por HTTP con el contrato real de las interfaces | **191 pasos en verde**: W1 33/33, W2 62/62, W3 55/55, W4 41/41 |
+| Calidad estática | `ruff` 0 errores en `app` y `tests`; `mypy` 0 errores en 133 archivos |
+| Type-check estricto de los dos frontends | 0 errores: 5 islas del sitio y 17 componentes del panel |
+| Contratos frontend ↔ API | 153 llamadas de panel y sitio confrontadas contra las rutas reales; todas resuelven (los 8 avisos iniciales eran artefactos del extractor: parámetros de consulta y métodos en opciones) |
+
+### 2. Código duplicado y redundante
+
+| Hallazgo | Resolución |
+|---|---|
+| La lectura de configuración con valores por defecto estaba **triplicada** (chat web, agente del Admin y enrutador de IA: mismo cuerpo de 6 líneas) | Extraída a `app/core/configuracion_bd.py` (`leer_configuracion`) y usada por los tres módulos |
+| `Packages.astro` del sitio quedó **sin uso** tras W4 (la página usa `PackagesLive.tsx`, con los mismos valores publicados como respaldo) | Eliminado del repositorio |
+| Funciones con cuerpos idénticos en Python (detector por AST) | Ninguna de 4 o más líneas |
+| Mismos nombres función en router y service | Es el patrón de delegación adoptado en todas las fases, no duplicación |
+| `dinero()` y formateo de fecha en panel y sitio | Duplicados entre apps independientes; se acepta y se documenta (compartir un paquete exigiría instalaciones) |
+
+### 3. Errores buscados
+
+| Revisión | Resultado |
+|---|---|
+| Patrón de fechas ingenuas de SQLite comparadas con fechas conscientes de zona (la clase de error hallada en W2) | Revisados todos los servicios: normalización presente en `security.vencida`, documentos, tareas internas, agente, nutrición y operaciones; las comparaciones SQL del repositorio de retenciones están cubiertas por pruebas y humos |
+| `except` amplios | 13 usos, todos con manejo explícito (cifrado, correo, IA, tasa, Turnstile); ninguno silencia errores del negocio |
+| Secretos en el repositorio | Ninguno: solo `.env.example`; `git ls-files` sin `.env`, credenciales, bases ni artefactos (`node_modules`, `__pycache__`, `dist`) |
+| `TODO`/`FIXME` reales | Ninguno (las coincidencias eran la marca «Todocentro») |
+| `print()` en producción | Solo en `crear_admin.py`, que es un comando de consola |
+| Componentes sin referenciar en panel y sitio | Ninguno tras retirar `Packages.astro` |
+
+### 4. Huecos
+
+| Hueco | Resolución |
+|---|---|
+| **Las correcciones de W2 a W4 solo estaban fijadas por humos temporales** (en la carpeta de trabajo del asistente): un cambio futuro podía reintroducirlas en silencio | Nueva serie `tests/test_23_regresiones_interfaces.py` con **13 pruebas permanentes**, una por corrección: línea nueva y códigos tras cambiar stand; extensión con fechas de SQLite; paquete familiar pagado una sola vez con `grupo_paquete`; cambio de stand en línea familiar; reparto del paquete destino en cancelación parcial; `incluir_cerradas` y `fase` en operaciones; pagos con anulados y `incluir_anulados=false`; cancelar con solo motivo; filtros de acción y fecha en auditoría; documento con operación y sus líneas; bandeja con estado `propuesta`; retención vencida que libera; número de transacción único |
+| RF sin cita explícita en las pruebas (08, 14, 17, 40, 46, 50, 51) | Verificado que **sí están cubiertos**: `test_04` (ejecutivos y bloqueo), `test_18` (reserva sin máximo y contenido público), `test_22` (enrutador y cupo), `test_12` (transacción única), `test_09` (duplicados), `test_02` (retención). Las pruebas nuevas citan los RF que faltaban donde corresponde |
+| Auditoría de solo lectura | Verificado por HTTP: `POST /v1/admin/auditoria` responde 405 |
+
+### 5. Lo que queda pendiente (no son defectos, es trabajo planificado)
+
+| Pendiente | Fase |
+|---|---|
+| RF de la app del ejecutivo: 18 a 27, 32, 33, 35 a 37 y 52 a 55 | Fases A1 a A6 según `docs/10` |
+| `npm install && npm run build` de sitio y panel, y revisión visual | Propietario o máquina con red |
+| `test_07` contra PostgreSQL y registro de la aprobación de B1 | Propietario |
+| Aprobación del contrato OpenAPI | Cierre del backend |
+| Despliegue real contra Render, Neon, R2, relay de correo y programador (T4) | Al desplegar |
+| Confirmación del número de WhatsApp antiguo del pie del sitio publicado | Propietario |
+
+**Evidencia final de la auditoría.** 231 pruebas automatizadas en verde; 191 pasos de humo en verde; `ruff` y `mypy` limpios; type-check estricto de sitio y panel limpio; contratos de 153 llamadas verificados; 3 hallazgos de mantenimiento corregidos y 1 hueco estructural (regresión permanente) cerrado con 13 pruebas nuevas.
+
+---
+
+## Entrada 19 · 2026-12-31 · Guía de arranque ampliada y guía de usuario
+
+**Encargo.** «Incluye en la guía de arranque las instrucciones para ejecutar el frontend» y «un documento de guía de usuario para admin y cliente (empresa), sin términos técnicos: cómo ingresar al panel, cómo usar cada función, qué hace, su objetivo, la respuesta esperada».
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | `docs/16-guia-arranque.md` ampliada: nuevo §15 «Los frontends: sitio público y panel de administración» con requisitos (Node 20+), `PUBLIC_API_URL` por carpeta, `CORS_ORIGENES` en la API, ejecución en desarrollo (sitio en el puerto 4321, panel en el 4322), compilación para publicar (`dist/` y `npm run preview`), comprobación rápida del conjunto en 4 pasos y nota para entornos sin internet. El documento pasa a titularse «Guía de arranque del backend y las interfaces» y la tabla de problemas frecuentes suma 5 filas de frontend (API caída, CORS, `npm install`, acceso de ejecutivo al panel, compilación sin la dirección de producción) | Petición del propietario |
+| 2 | Nuevo `docs/17-guia-usuario.md`: guía de uso **sin términos técnicos**, en dos partes. **Parte 1, empresa cliente**: significado de los colores del plano, reservar por stand y por paquete, el formulario y sus 10 minutos, qué recibe al confirmar (código, constancia, WhatsApp del ejecutivo), botón flotante de WhatsApp, chat, promociones y precios. **Parte 2, administrador**: cómo entrar al panel (entrega de credenciales, cambio obligatorio en el primer ingreso, cierre de sesión), puesta en marcha recomendada en 5 pasos, y **cada una de las 15 secciones del panel** con «para qué sirve», «cómo se usa» y «respuesta esperada», más la tabla de dudas frecuentes del administrador | Petición del propietario |
+| 3 | Coherencia verificada: la guía de usuario describe exactamente lo que las pantallas de W1 a W4 hacen y responde lo que los humos comprobaron; no contradice `docs/12` (que describe la solución por roles) sino que lo vuelve manual práctico | `docs/03`, `docs/05`, `docs/12` |
+
+### Decisiones técnicas e interpretaciones (vigentes salvo veto)
+
+| Decisión | Motivo |
+|---|---|
+| La guía de usuario vive en un documento propio (`docs/17`) y no dentro de `docs/12` | `docs/12` es la descripción de funcionalidades por rol; el propietario pidió un manual de uso paso a paso con respuestas esperadas |
+| Se escribió en lenguaje llano: «dirección de internet», «aplicación del ejecutivo», «archivo de hoja de cálculo», evitando API, token, endpoint, cookie y similares | Petición expresa: «sin términos técnicos» |
+| La compilación de las interfaces se documenta con `PUBLIC_API_URL` como único ajuste y con la advertencia de que queda escrita en los archivos publicados | Es el comportamiento real de Astro y la decisión T16 |
+
+---
+
+## Entrada 20 · 2026-12-31 · Banner de promociones en el sitio público
+
+**Encargo.** «Confírmame cómo se muestran las promociones que crea el Admin en la página; requiero que se muestren como un banner cuando la empresa visite la página.»
+
+**Respuesta confirmada al propietario.** Hasta ahora las promociones activas y vigentes se leían de la API y se mostraban solo como distintivos pequeños dentro de la sección de paquetes, al final de la página.
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Nueva isla `PromoBanner.tsx`: al visitar la página, si el Admin tiene promociones activas y vigentes (las mismas que ya devuelve la consulta pública), se muestra un **banner dorado de ancho completo en la parte superior, debajo del menú fijo**, con etiqueta «Promoción», nombre, rebaja (porcentaje o monto), detalle, fecha de cierre si la tiene y botón «Reservar ahora» que lleva al plano | Petición del propietario |
+| 2 | Detalles de comportamiento: con varias promociones vigentes rotan solas cada 6 segundos con indicadores; la empresa puede cerrar el banner y no vuelve en esa visita, pero una promoción publicada de nuevo lo vuelve a mostrar; sin promociones o sin la API, la página queda igual que antes | RF-17 |
+| 3 | Estilos del banner en la hoja de estilos de W4 (degradado dorado de la marca, texto oscuro, adaptable a celular) y montaje en la página principal justo antes de la portada | `docs/11 §11.4` (marca) |
+| 4 | La guía de usuario (`docs/17`) describe el banner desde ambos lados: lo que ve la empresa al entrar (§1.7) y lo que ocurre cuando el Admin publica o desactiva una promoción (§2.9) | Coherencia documental |
+
+**Evidencia.** Type-check estricto del sitio: 0 errores con la isla nueva. La ruta pública de promociones ya estaba cubierta por el humo de W4 («las promociones vigentes se leen de la API»), y el banner consume exactamente ese contrato. La comprobación visual del banner queda incluida en la revisión visual pendiente de la compilación del sitio.
+
+---
+
+## Entrada 21 · 2026-12-31 · Panel responsivo con menú hamburguesa y plano de arena igual al de la web
+
+**Encargo.** «Verifica si el panel de admin es responsive, menú hamburguesa; el diseño del plano de stands del panel tiene que ser igual al de la página.»
+
+**Verificación inicial (honesta).** El panel **no** tenía menú hamburguesa: solo una regla a 900 px que convertía el menú lateral en una fila de enlaces sueltos. Y su plano de stands era una cuadrícula de cajas, distinta del plano de arena de la página pública.
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Menú hamburguesa real en `PanelShell`: en pantallas de 900 px o menos aparece una barra superior fija con el botón de tres rayas (icono animado a ✕), la marca y la sección activa; el menú lateral se vuelve un cajón deslizante con velo oscuro; se cierra al tocar una sección, la ✕ o el velo, con `aria-expanded` y etiquetas accesibles. En escritorio nada cambia | Petición del propietario, docs/03 §1 «responsive» |
+| 2 | Nuevo componente `MapaPlano.tsx` con el **mismo diseño del plano de la página**: misma arena de óvalos, escenario, pasillo, accesos, tipografía, colores base (#fab800), tooltips y leyenda; **demostrado estructuralmente idéntico**: 52 coordenadas idénticas, mismo `viewBox` y 26 elementos estáticos del SVG sin ninguna diferencia. Se amplían solo los estados que el Admin debe distinguir (bloqueado, en negociación, reservado, vendido, inhabilitado) con la misma lengua visual | Petición del propietario |
+| 3 | El plano de arena reemplaza a la cuadrícula en «Plano e inventario» (clic abre el detalle) y en la «Venta directa» (modo selección: solo los disponibles responden, con el resaltado activo del sitio) | Coherencia |
+| 4 | Durante la verificación aparecieron y se corrigieron dos detalles reales: el velo del menú capturaba toques si existía en el DOM sin la clase activa (endurecido en CSS y componente), y en móvil el plano quedaba en 265 px por los rellenos anidados (reducidos los márgenes pequeños; ahora usa todo el ancho conservando la proporción) | Verificación automática |
+| 5 | Guía de usuario actualizada: uso del menú desde el celular (§2.1) y plano igual al de la web (§2.4) | `docs/17` |
+
+**Evidencia.** Type-check estricto: 0 errores. Verificación en navegador real (Chromium disponible en el sistema, sin instalar nada) con el DOM exacto de los componentes y la hoja de estilos real del panel: **19 comprobaciones en verde** — escritorio 1280 px (menú lateral fijo, barra hamburguesa oculta, sin desplazamiento horizontal, 52 stands dibujados), móvil 375 px (barra superior visible, botón tocable de ≥40 px, cajón oculto que abre con la hamburguesa mostrando las 15 secciones, `aria-expanded` correcto, cierre por velo y por ✕, plano proporcional con 294 px de ancho útil), tableta 800 px (hamburguesa) y laptop 1024 px (menú lateral). Capturas PNG generadas y guardadas en la carpeta de trabajo para revisión del propietario. Regresión: suite del backend sin fallos y humos W1 33/33, W2 62/62, W3 55/55.
+
+**Nota de método.** El paquete `react-dom` del panel quedó incompleto en la instalación interrumpida de W1 y no puede completarse por la regla de no instalar; por eso la verificación visual montó el DOM exacto de los componentes con el CSS real en lugar de la aplicación compilada. La comprobación visual de la aplicación completa sigue pendiente del `npm install && npm run build` en una máquina con red.
+
+---
+
+## Entrada 22 · 2026-12-31 · Guía de configuraciones paso a paso
+
+**Encargo.** «Crea un documento guía de configuraciones detallando los pasos: cómo configurar el buzón de EMC en Hostinger y dónde aplicarlo, cómo y dónde agregar las claves de APIKEYS de la IA, paso a paso.»
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Nuevo `docs/18-guia-configuraciones.md` con 16 secciones, cada una con para qué sirve, pasos numerados, dónde se aplica y comprobación: buzón `ventas@` en hPanel de Hostinger con datos SMTP y registros SPF/DKIM/DMARC; **relay de correo** explicado (por qué existe: Render bloquea SMTP) con el archivo `enviar.php` completo listo para subir a Hostinger implementando el contrato exacto que la API envía (POST JSON con cabecera `X-Relay-Secreto`, remitente fijo, adjunto en base64); aplicación en Render (`RELAY_URL`, `RELAY_SECRETO`) y cuenta de envío en el panel con correo de prueba | Petición del propietario |
+| 2 | Claves de IA paso a paso: creación de `CLAVE_MAESTRA_IA`, obtención de la clave en cada proveedor (Google AI Studio, Groq Console, OpenRouter) con sus pantallas, registro en el panel (Agentes IA → Proveedores del Admin: cifrada, nunca se muestra, prioridad y modelo con los valores por defecto reales), límites y gobierno, claves de los ejecutivos desde su app y qué ocurre sin claves | Petición del propietario, RF-10 |
+| 3 | Resto de configuraciones con el mismo formato: datos de la empresa y evento, cuentas y QR, tipo de cambio y reglas de pago, plantillas y tema de marca, chat y ChatBot, captcha Turnstile de Cloudflare, almacenamiento R2 de Cloudflare, tabla completa de variables del servidor con dónde se obtiene cada una, publicación de sitio y panel con sus dominios, programador de tareas externo (cron cada minuto con `X-Secreto-Tareas`), lista de verificación final de 15 puntos y dudas frecuentes de configuración | Coherencia con docs/06, 09 y 16 |
+| 4 | Exactitud verificada contra el código antes de escribir: cabecera real `X-Relay-Secreto` y `X-Secreto-Tareas`, rutas `/v1/internal/minuto`, remitente fijo `ventas@`, modelos por defecto de los tres proveedores, límites del chat, colores de marca, siembra del arranque en la clave «empresa» (el correo de envío ya viene puesto) | Sin datos inventados |
+
+**Decisiones.** El relay no existía como archivo en el repositorio (docs/06 lo mencionaba y T4 lo dejó pendiente de verificar): la guía incluye su código completo para que el propietario pueda montarlo sin depender de nadie, y declara la alternativa ya prevista en docs/06 (servicio de correo por HTTPS o instancia pagada). La guía nombra los términos necesarios (hPanel, variables, DNS) pero explica cada paso en lenguaje llano, para el propietario sin perfil técnico.

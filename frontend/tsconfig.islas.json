@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
+    "ignoreDeprecations": "6.0",
+    "baseUrl": ".",
+    "paths": {
+      "react": ["./panel/node_modules/@types/react"],
+      "react/jsx-runtime": ["./panel/node_modules/@types/react/jsx-runtime.d.ts"]
+    },
+    "types": []
+  },
+  "include": ["src/env.d.ts", "src/lib/**/*.ts", "src/utils/**/*.ts", "src/components/InteractivePlano.tsx", "src/components/PackagesLive.tsx", "src/components/WhatsappFlotante.tsx", "src/components/ChatWeb.tsx", "src/components/EventoVivo.tsx", "src/components/PromoBanner.tsx"]
+}

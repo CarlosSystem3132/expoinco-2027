@@ -23,6 +23,26 @@ Marca: **EXPOINCO** (nombre largo en documentos) · dorado `#F5B301` · oscuro `
 | docs/13-arquitectura-requerida.md | Estructura del repositorio, componentes y dominios |
 | docs/14-acta-decisiones.md | Cierre de decisiones, hallazgos y su estado |
 | docs/15-registro-procesos.md | Bitácora de lo que hace la IA desarrolladora |
-| docs/16-guia-arranque.md | Cómo arrancar el backend con Docker, PostgreSQL o en local |
+| docs/16-guia-arranque.md | Cómo arrancar el backend y las interfaces (sitio y panel) |
+| docs/17-guia-usuario.md | Guía de uso sin términos técnicos para el administrador y la empresa cliente |
+| docs/18-guia-configuraciones.md | Guía de configuraciones paso a paso: buzón en Hostinger, relay de correo, claves de IA y demás ajustes |
 
 Precedencia ante contradicción: 07 → 05 → 02 → resto, con docs/11 §5 a §11 prevalentes sobre las anteriores. Ante contradicción entre el código y los documentos, mandan los documentos. Estos documentos reemplazan a `Requerimientos.md` y a los borradores anteriores.
+
+## Panel de administración (W1)
+
+App Astro independiente en `frontend/panel/` (T16). Desarrollo y compilación, en una máquina con red:
+
+```bash
+cd frontend/panel
+npm install
+npm run dev      # http://localhost:4322
+npm run build    # estáticos en dist/, desplegables en panel.dominio
+```
+
+La URL de la API se toma de `PUBLIC_API_URL` (por defecto `http://localhost:8000`; en producción, `https://api.dominio`). El acceso es solo para el Admin (rol `ejecutivo` recibe 403, T6).
+
+Pantallas implementadas: acceso, plano e inventario, paquetes, ejecutivos, cuentas y QR, configuración (W1); empresas, reservas y ventas, pagos y conciliación, plantillas y envíos (W2); inicio con indicadores, chat y FAQ, reportes con respaldos, auditoría, promociones y comunicados, y agentes IA con bandeja, ajustes, proveedores y gobierno (W3).
+
+Sitio público (W4): la web existente en `frontend/` quedó conectada a `/v1/public` — plano en vivo con reserva por stand y por paquete, retención de 10 minutos, constancia con enlace temporal, botón de WhatsApp con asignación equitativa, chat de FAQ y contenidos del evento y promociones leídos de la API. `npm install && npm run build` en `frontend/` compila el sitio.
+

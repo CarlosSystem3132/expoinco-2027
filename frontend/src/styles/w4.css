@@ -1,0 +1,364 @@
+/* Estilos del flujo de reserva en vivo, chat web y formulario de WhatsApp (W4).
+   Reutilizan las variables de marca de global.css. */
+
+/* --- Selección múltiple en el plano --- */
+.stand-node.seleccionado .stand-box {
+  stroke: var(--safety);
+  stroke-width: 2.5;
+}
+.stand-node.vendido .stand-box {
+  fill: #241f18;
+  stroke: #6b5a33;
+}
+.stand-node.vendido .stand-num {
+  fill: #8a7a55;
+}
+
+/* --- Panel de selección y reserva --- */
+.w4-seleccion-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+.w4-seleccion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  font-size: 0.86rem;
+}
+.w4-seleccion-item select {
+  background: #1c1913;
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 0.82rem;
+}
+.w4-seleccion-item button {
+  background: none;
+  border: none;
+  color: var(--safety);
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.w4-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.25);
+  font-weight: 700;
+}
+.w4-aviso {
+  border: 1px solid var(--safety);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  margin: 10px 0;
+}
+.w4-aviso.error {
+  border-color: #d9534f;
+  color: #f1b0ae;
+}
+.w4-paquete-modo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+/* --- Modal del formulario de reserva --- */
+.w4-modal-fondo {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.w4-modal {
+  background: #17140f;
+  color: #f3efe6;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  max-width: 560px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 22px;
+}
+.w4-modal h3 {
+  margin: 0 0 6px;
+}
+.w4-cronometro {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.9rem;
+  color: var(--safety);
+  margin-bottom: 12px;
+}
+.w4-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 0.86rem;
+}
+.w4-campo input,
+.w4-campo select,
+.w4-campo textarea {
+  background: #0f0d0a;
+  color: #f3efe6;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 0.92rem;
+}
+.w4-rejilla-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .w4-rejilla-2 {
+    grid-template-columns: 1fr;
+  }
+}
+.w4-modal-acciones {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.w4-resultado-codigo {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.6rem;
+  color: var(--safety);
+  letter-spacing: 2px;
+}
+
+/* --- Botón flotante de WhatsApp con formulario --- */
+.w4-wa-form {
+  position: fixed;
+  right: 22px;
+  bottom: 96px;
+  z-index: 55;
+  background: #17140f;
+  color: #f3efe6;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  width: min(340px, calc(100vw - 44px));
+  padding: 18px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.w4-wa-form h4 {
+  margin: 0 0 4px;
+}
+
+/* --- Chat web --- */
+.w4-chat-boton {
+  position: fixed;
+  left: 22px;
+  bottom: 26px;
+  z-index: 55;
+  background: var(--safety);
+  color: #14120f;
+  border: none;
+  border-radius: 999px;
+  padding: 12px 18px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.w4-chat-panel {
+  position: fixed;
+  left: 22px;
+  bottom: 84px;
+  z-index: 55;
+  background: #17140f;
+  color: #f3efe6;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  width: min(360px, calc(100vw - 44px));
+  height: min(480px, calc(100vh - 120px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.w4-chat-cabecera {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+}
+.w4-chat-mensajes {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+.w4-chat-burbuja {
+  padding: 8px 11px;
+  border-radius: 10px;
+  max-width: 85%;
+  white-space: pre-wrap;
+}
+.w4-chat-burbuja.sitio {
+  background: #241f16;
+  align-self: flex-start;
+}
+.w4-chat-burbuja.visitante {
+  background: var(--safety);
+  color: #14120f;
+  align-self: flex-end;
+}
+.w4-chat-faq {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 8px;
+}
+.w4-chat-faq button {
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #f3efe6;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.w4-chat-entrada {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.w4-chat-entrada input {
+  flex: 1;
+  background: #0f0d0a;
+  color: #f3efe6;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.w4-chat-form {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 10px 14px;
+  font-size: 0.82rem;
+}
+
+/* --- Paquetes en vivo y promociones --- */
+.w4-promo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 18px;
+}
+.w4-promo {
+  border: 1px solid var(--safety);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+}
+
+/* --- Banner de promociones en la parte superior (entrada 20 de docs/15) --- */
+.w4-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(90deg, #f5b301 0%, #ffd35c 50%, #f5b301 100%);
+  color: #14120f;
+  padding: 10px 44px 10px 16px;
+  position: relative;
+  z-index: 90;
+  box-shadow: 0 4px 18px rgba(245, 179, 1, 0.35);
+}
+.w4-banner-contenido {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  animation: w4BannerEntra 0.45s ease;
+}
+@keyframes w4BannerEntra {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.w4-banner-etiqueta {
+  background: #14120f;
+  color: #f5b301;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.w4-banner-texto {
+  font-size: 0.95rem;
+}
+.w4-banner-boton {
+  background: #14120f;
+  color: #ffd35c;
+  font-weight: 700;
+  font-size: 0.85rem;
+  border-radius: 999px;
+  padding: 6px 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.w4-banner-boton:hover {
+  background: #2a251c;
+}
+.w4-banner-puntos {
+  display: inline-flex;
+  gap: 5px;
+}
+.w4-banner-puntos span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(20, 18, 15, 0.3);
+}
+.w4-banner-puntos span.activo {
+  background: #14120f;
+}
+.w4-banner-cerrar {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: #14120f;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+@media (max-width: 560px) {
+  .w4-banner-texto {
+    font-size: 0.85rem;
+  }
+}

@@ -27,3 +27,19 @@ Cada módulo del backend: `router → service → repository` con esquemas Pydan
 
 ## Al terminar cada fase
 Entrega: qué se hizo, códigos RF cubiertos, pruebas ejecutadas, pendientes e instrucciones para probar.
+
+
+## Reglas de código y estructura (innegociables)
+
+- Estructura definida y clara.
+- Nada de código duplicado, redundante ni innecesario.
+- Código limpio; funciones reutilizables centralizadas.
+
+## Reglas de desarrollo
+
+- No reconstruir la página web existente.
+- Analizar primero el código fuente Astro existente.
+- Reutilizar la estructura y el diseño actuales.
+- Agregar únicamente los módulos faltantes.
+- Todo responsive; detalles y formularios en ventanas flotantes.
+- Mantener el código modular, tipado y documentado.

@@ -1,6 +1,6 @@
-# 16 · Guía de arranque del backend
+# 16 · Guía de arranque del backend y las interfaces
 
-Cómo poner en marcha la API EXPOINCO desde cero, con Docker, con PostgreSQL o en local, y cómo comprobar que funciona. Todos los comandos se ejecutan desde la carpeta `backend/`.
+Cómo poner en marcha la plataforma EXPOINCO completa desde cero: la API (con Docker, con PostgreSQL o en local), el sitio público y el panel de administración, y cómo comprobar que todo funciona. Los comandos del §1 al §13 se ejecutan desde `backend/`; los del §15, desde `frontend/` y `frontend/panel/`.
 
 > **Regla que no se rompe:** ninguna contraseña, clave o token se escribe en el repositorio ni en los logs. Todo sale del archivo `.env`, que está en `.gitignore`. Solo se versiona `.env.example`, sin valores.
 
@@ -426,7 +426,107 @@ Los hooks incluyen `detect-private-key` y bloquean los commits directos a `main`
 
 ---
 
-## 15. Problemas frecuentes
+## 15. Los frontends: sitio público y panel de administración
+
+Las interfaces son dos aplicaciones independientes que hablan con la API:
+
+| Aplicación | Carpeta | Puerto de desarrollo | Dirección pública (docs/06) |
+|---|---|---|---|
+| Sitio público (la web de la feria) | `frontend/` | 4321 | `www.tudominio` |
+| Panel de administración | `frontend/panel/` | 4322 | `panel.tudominio` |
+
+### 15.1 Requisitos
+
+Node.js 20 o superior con `npm`. Comprobar:
+
+```bash
+node --version
+npm --version
+```
+
+La API debe estar levantada antes (§3, §4 o §5): las interfaces leen todo de ella.
+
+### 15.2 Configurar la dirección de la API
+
+La única configuración de ambas aplicaciones es la dirección de la API. Se escribe en un archivo `.env` dentro de cada carpeta, o como variable de entorno al compilar. **Nunca se escribe en el código** (decisión T16).
+
+```bash
+# frontend/.env  y  frontend/panel/.env  (mismo contenido en desarrollo)
+PUBLIC_API_URL=http://localhost:8000
+```
+
+En producción, la misma variable apunta a la API publicada:
+
+```bash
+PUBLIC_API_URL=https://api.tudominio
+```
+
+Sin este archivo, ambas aplicaciones usan `http://localhost:8000` por defecto.
+
+Además, la API debe aceptar el origen de las interfaces (CORS estricto, docs/06). En `backend/.env`:
+
+```bash
+CORS_ORIGENES=http://localhost:4321,http://localhost:4322
+# En producción: https://www.tudominio,https://panel.tudominio
+```
+
+Si se cambia `CORS_ORIGENES`, reiniciar la API (`docker compose restart api` o volver a lanzar `uvicorn`).
+
+### 15.3 Ejecutar en desarrollo
+
+Sitio público:
+
+```bash
+cd frontend
+npm install          # solo la primera vez
+npm run dev          # http://localhost:4321
+```
+
+Panel de administración, en otra terminal:
+
+```bash
+cd frontend/panel
+npm install          # solo la primera vez
+npm run dev          # http://localhost:4322
+```
+
+Qué debe ocurrir:
+
+- En `http://localhost:4321` se ve la web de la feria con el plano en vivo: los 52 stands aparecen Disponibles (si la API está arrancada, §3). El chat y el botón de WhatsApp responden.
+- En `http://localhost:4322` el panel pide correo y contraseña. Se entra con la cuenta Admin del §6. En el primer ingreso exige cambiar la contraseña. Un ejecutivo que intente entrar recibe un aviso de acceso exclusivo del administrador.
+
+### 15.4 Compilar para publicar
+
+```bash
+cd frontend && npm run build          # genera frontend/dist/
+cd frontend/panel && npm run build    # genera frontend/panel/dist/
+```
+
+Cada `dist/` son archivos estáticos: se publican en el alojamiento elegido, cada uno en su dominio (`www.tudominio` y `panel.tudominio`, docs/06). La compilación necesita `PUBLIC_API_URL` definida en ese momento, porque queda escrita dentro de los archivos publicados.
+
+Comprobar la compilación en local antes de publicar:
+
+```bash
+cd frontend && npm run preview          # sirve dist/ en http://localhost:4321
+cd frontend/panel && npm run preview    # sirve dist/ en http://localhost:4322
+```
+
+### 15.5 Comprobación rápida del conjunto
+
+Con la API levantada y las dos aplicaciones en marcha:
+
+1. En el sitio (`:4321`), elegir un stand en el plano y pulsar «Continuar reserva»: el formulario debe mostrar la cuenta regresiva de 10 minutos.
+2. Completar y confirmar la reserva: la web muestra el código, el ejecutivo asignado y el botón de WhatsApp.
+3. En el panel (`:4322`), entrar como Admin y abrir «Reservas y ventas»: la reserva debe aparecer en fase Bloqueado, y la empresa en «Empresas».
+4. Cancelar la operación en el panel: al recargar el sitio, el stand vuelve a estar Disponible.
+
+Si algo de esto falla, ver §16.
+
+### 15.6 Nota sobre el entorno de desarrollo sin internet
+
+Las carpetas `frontend/` y `frontend/panel/` necesitan `npm install` la primera vez, que descarga dependencias. En un entorno sin acceso a internet la instalación no puede completarse y la compilación queda pendiente hasta contar con red; el código no depende de nada más.
+
+## 16. Problemas frecuentes
 
 | Síntoma | Causa | Solución |
 |---|---|---|
@@ -443,10 +543,15 @@ Los hooks incluyen `detect-private-key` y bloquean los commits directos a `main`
 | La API en local no ve la base del contenedor | `DATABASE_URL` apunta a `db` | Fuera de Docker la URL debe usar `localhost`, ver §2 |
 | Las pruebas de concurrencia salen `skipped` | Se ejecutaron contra SQLite | Definir `DATABASE_URL_TEST` con PostgreSQL, ver §9 |
 | `asyncio` y `MissingGreenlet` al leer una relación | Carga perezosa en asíncrono | Avisar a la IA desarrolladora: es un fallo del código, no del entorno |
+| El sitio o el panel muestran «No pudimos cargar el plano en vivo» o listas vacías | La API no está levantada o `PUBLIC_API_URL` apunta a otro lugar | Comprobar `curl http://localhost:8000/ready` y el archivo `.env` de la carpeta correspondiente (§15.2) |
+| El panel no deja iniciar sesión y la consola del navegador menciona CORS | El origen de la interfaz no está permitido en la API | Añadir `http://localhost:4321` y `http://localhost:4322` (o los dominios publicados) a `CORS_ORIGENES` en `backend/.env` y reiniciar la API (§15.2) |
+| `npm install` falla o se corta | Sin conexión a internet o registro de npm inaccesible | Repetir con red disponible; es el único paso que la necesita |
+| Al entrar al panel con la cuenta de un ejecutivo aparece «acceso exclusivo del administrador» | Es el comportamiento diseñado (T6) | Entrar con una cuenta de administrador |
+| La compilación publicada no encuentra la API | Se compiló sin `PUBLIC_API_URL` de producción | Definir la variable y volver a compilar: la dirección queda escrita en los archivos (§15.4) |
 
 ---
 
-## 16. Recordatorios de seguridad
+## 17. Recordatorios de seguridad
 
 - `.env` **nunca** se versiona. Comprobarlo con `git status`: no debe aparecer.
 - La contraseña del Admin inicial es de prueba y **debe cambiarse**. La API obliga a ello en el primer inicio de sesión.

@@ -19,12 +19,15 @@ function setText(id: string, value: string) {
   if (el) el.textContent = value;
 }
 
-/** Inicia una cuenta regresiva y la detiene sola al llegar a cero. */
-export function startCountdown(ids: CountdownIds, onEnd?: () => void) {
+/** Inicia una cuenta regresiva y la detiene sola al llegar a cero.
+ * `objetivoMs` permite usar la fecha publicada por la API (RF-17); sin él rige la
+ * fecha oficial del sitio. Devuelve una función para detener el contador. */
+export function startCountdown(ids: CountdownIds, onEnd?: () => void, objetivoMs?: number) {
   let timer: number | undefined;
+  const objetivo = objetivoMs ?? EXPO_START;
 
   const tick = () => {
-    const diff = Math.max(0, EXPO_START - Date.now());
+    const diff = Math.max(0, objetivo - Date.now());
 
     setText(ids.days, pad(Math.floor(diff / 86_400_000)));
     setText(ids.hours, pad(Math.floor((diff % 86_400_000) / 3_600_000)));
@@ -39,4 +42,5 @@ export function startCountdown(ids: CountdownIds, onEnd?: () => void) {
 
   tick();
   timer = window.setInterval(tick, 1000);
+  return () => window.clearInterval(timer);
 }
