@@ -32,11 +32,9 @@ CONFIG_POR_DEFECTO = {
 
 
 async def configuracion(db: AsyncSession) -> dict:
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG))
-    valores = dict(CONFIG_POR_DEFECTO)
-    if registro is not None and isinstance(registro.valor, dict):
-        valores.update({k: v for k, v in registro.valor.items() if v not in (None, "")})
-    return valores
+    from app.core.configuracion_bd import leer_configuracion
+
+    return await leer_configuracion(db, clave=CLAVE_CONFIG, por_defecto=CONFIG_POR_DEFECTO)
 
 
 async def guardar_configuracion(

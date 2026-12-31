@@ -30,11 +30,17 @@ FASES_DEL_EJECUTIVO = (FaseOperacion.BLOQUEO, FaseOperacion.NEGOCIACION)
 
 
 async def _recargar(db: AsyncSession, operacion_id: uuid.UUID) -> Operacion:
-    """Recarga la operación con sus líneas tras el cambio."""
+    """Recarga la operación con sus líneas tras el cambio.
+
+    La consulta usa populate_existing (ver repository.buscar_operacion): la relación debe
+    mostrar la línea nueva tras el cambio de stand (detectado por el humo de W2).
+    """
     operacion = await repository.buscar_operacion(db, operacion_id)
     if operacion is None:  # pragma: no cover - existe en esta transacción
         raise error_no_encontrado("Operación")
-    return operacion
+    from app.modules.reservations.service import normalizar_fechas_utc
+
+    return normalizar_fechas_utc(operacion)
 
 
 async def _recalcular_totales(db: AsyncSession, *, operacion: Operacion) -> None:
@@ -117,9 +123,12 @@ async def cambiar_stand(
         raise error_conflicto("stand_reservado", "Stand reservado, seleccione otro.")
 
     # El stand nuevo toma su precio vigente (docs/07); si la línea llevaba paquete, el
-    # precio del paquete, que es fijo (docs/11 §6.i).
+    # precio del paquete, que es fijo (docs/11 §6.i). En paquete familiar el precio del
+    # grupo no cambia: la línea conserva su parte (docs/07 «no se suma»).
     paquete = await db.get(Paquete, linea.paquete_id) if linea.paquete_id else None
-    if paquete is not None:
+    if paquete is not None and paquete.stands_incluidos > 1:
+        precio = Decimal(linea.precio_aplicado)
+    elif paquete is not None:
         precio = Decimal(paquete.precio)
     else:
         precio = stands_service.precio_vigente(stand_nuevo)
@@ -234,10 +243,16 @@ async def cancelacion_parcial(
         )
 
     # Paquete destino según la cantidad restante (docs/07 y docs/11 §6.h).
+    # Los beneficios del paquete destino se cargan con selectinload: acceder a la relación
+    # perezosa en asíncrono disparaba un autoflush implícito y fallaba (humo de W2).
+    from sqlalchemy.orm import selectinload
+
     paquete_destino: Paquete | None = None
     if len(restantes) == 2:
         paquete_destino = await db.scalar(
-            select(Paquete).where(Paquete.evento_id == evento.id, Paquete.nombre == "Platino")
+            select(Paquete)
+            .options(selectinload(Paquete.beneficios))
+            .where(Paquete.evento_id == evento.id, Paquete.nombre == "Platino")
         )
         if paquete_destino is None:
             raise error_no_encontrado("Paquete Platino")
@@ -248,7 +263,11 @@ async def cancelacion_parcial(
                 "Con un solo stand restante, indique el paquete destino: Básico u Oro.",
                 422,
             )
-        paquete_destino = await db.get(Paquete, paquete_destino_id)
+        paquete_destino = await db.scalar(
+            select(Paquete)
+            .options(selectinload(Paquete.beneficios))
+            .where(Paquete.id == paquete_destino_id)
+        )
         if paquete_destino is None or paquete_destino.nombre not in ("Básico", "Oro"):
             raise APIError(
                 "paquete_destino_invalido",
@@ -265,17 +284,25 @@ async def cancelacion_parcial(
         stand.estado = EstadoStand.DISPONIBLE
         stand.version += 1
 
-    # Los restantes pasan al paquete de su cantidad y se recalculan.
-    for linea in restantes:
+    # Los restantes pasan al paquete de su cantidad y se recalculan. Si el destino es un
+    # paquete familiar, su precio incluye los stands y se reparte entre las líneas del grupo
+    # (docs/07 «Stands y paquetes», mismo criterio que al asociar).
+    destino_familiar = paquete_destino is not None and paquete_destino.stands_incluidos > 1
+    grupo_destino = uuid.uuid4() if destino_familiar else None
+    for posicion, linea in enumerate(restantes):
         stand_restante = await db.get(Stand, linea.stand_id)
         if stand_restante is None:  # pragma: no cover - la línea lo referencia
             raise error_no_encontrado("Stand")
-        precio = (
-            Decimal(paquete_destino.precio)
-            if paquete_destino is not None
-            else stands_service.precio_vigente(stand_restante)
-        )
+        if paquete_destino is not None and destino_familiar:
+            por_linea = (Decimal(paquete_destino.precio) / len(restantes)).quantize(Decimal("0.01"))
+            resto = Decimal(paquete_destino.precio) - por_linea * len(restantes)
+            precio = por_linea + (resto if posicion == 0 else Decimal("0"))
+        elif paquete_destino is not None:
+            precio = Decimal(paquete_destino.precio)
+        else:
+            precio = stands_service.precio_vigente(stand_restante)
         linea.paquete_id = paquete_destino.id if paquete_destino else None
+        linea.grupo_paquete = grupo_destino
         linea.precio_aplicado = precio
         linea.beneficios = (
             "; ".join(b.texto for b in paquete_destino.beneficios) if paquete_destino else None

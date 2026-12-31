@@ -191,7 +191,9 @@ async def test_cancelacion_parcial_deja_los_restantes_en_platino(
         evento=evento,
         usuario=ejecutivo,
     )
-    assert operacion.total == Decimal("11400.00")  # 3 por 3.800
+    # El paquete familiar se paga una sola vez: Diamante 3.800 incluye sus 3 stands
+    # (docs/07 «el precio del paquete reemplaza el de sus stands, no se suma»).
+    assert operacion.total == Decimal("3800.00")
 
     resultado = await excepciones_service.cancelacion_parcial(
         db,
@@ -202,8 +204,8 @@ async def test_cancelacion_parcial_deja_los_restantes_en_platino(
         actor=ejecutivo,
         evento=evento,
     )
-    # Los dos restantes pasan a Platino (2.850 c/u) y se recalcula.
-    assert resultado.subtotal == Decimal("5700.00")
+    # Los dos restantes pasan a Platino: 2.850 una sola vez, repartido entre ambos.
+    assert resultado.subtotal == Decimal("2850.00")
     await db.refresh(stands[2])
     assert stands[2].estado == EstadoStand.DISPONIBLE, "el stand retirado queda libre"
     await db.refresh(stands[0])
@@ -276,7 +278,7 @@ async def test_cancelacion_parcial_con_pagos_solo_el_admin(
         db,
         operacion_id=operacion.id,
         datos=pagos_schemas.PeticionRegistrarPago(
-            monto=Decimal("5700.00"), numero_transaccion="TX-CP1"
+            monto=Decimal("1900.00"), numero_transaccion="TX-CP1"
         ),
         actor=ejecutivo,
         evento=evento,
@@ -302,10 +304,10 @@ async def test_cancelacion_parcial_con_pagos_solo_el_admin(
         actor=admin,
         evento=evento,
     )
-    assert resultado.subtotal == Decimal("5700.00")
+    assert resultado.subtotal == Decimal("2850.00")  # Platino una vez, repartido (docs/07)
     # Los pagos válidos se conservan: la diferencia queda como saldo o devolución.
     saldo = await pagos_service.saldo_de_operacion(db, operacion=resultado, evento=evento)
-    assert saldo["pagado"] == Decimal("5700.00")
+    assert saldo["pagado"] == Decimal("1900.00")
 
 
 async def test_baja_de_ejecutivo_reasigna_todo_en_una_operacion(

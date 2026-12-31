@@ -395,7 +395,9 @@ async def anular_pago(
     recargada = await repository.buscar_operacion(db, operacion.id)
     if recargada is None:  # pragma: no cover - existe en esta transacción
         raise error_no_encontrado("Operación")
-    return recargada
+    from app.modules.reservations.service import normalizar_fechas_utc
+
+    return normalizar_fechas_utc(recargada)
 
 
 async def registrar_devolucion(

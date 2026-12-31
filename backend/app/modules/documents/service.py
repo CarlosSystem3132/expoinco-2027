@@ -154,7 +154,17 @@ async def _construir_contexto(
     )
     if empresa is None:
         raise error_no_encontrado("Empresa")
-    operacion = await db.get(Operacion, datos.operacion_id) if datos.operacion_id else None
+    # La operación se carga con sus líneas: en asíncrono no hay carga perezosa y el
+    # documento lista los stands de la operación (detectado por el humo de W2).
+    operacion = (
+        await db.scalar(
+            select(Operacion)
+            .options(selectinload(Operacion.stands))
+            .where(Operacion.id == datos.operacion_id)
+        )
+        if datos.operacion_id
+        else None
+    )
     if datos.operacion_id and operacion is None:
         raise error_no_encontrado("Operación")
 

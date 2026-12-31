@@ -205,3 +205,27 @@ async def test_el_cambio_de_password_pendiente_bloquea_la_operacion(cliente, db,
     token = await cabeceras(cliente, "pendiente@pruebas.com", "NuevaPasswordLarga1")
     operativa = await cliente.get("/v1/stands", headers=token)
     assert operativa.status_code == 200
+
+
+async def test_el_refresh_tambien_viaja_en_cookie_httponly(cliente, admin):
+    """docs/06 «Despliegue»: cookie httpOnly del token de renovación para panel y sitio."""
+    respuesta = await cliente.post(
+        "/v1/auth/login", json={"correo": "admin@pruebas.com", "password": "PasswordLarga123"}
+    )
+    assert respuesta.status_code == 200
+    cookie = respuesta.cookies.get("expoinco_refresh")
+    assert cookie, "el login deja la cookie httpOnly"
+    assert "httponly" in respuesta.headers.get("set-cookie", "").lower()
+    # El cuerpo conserva el token para la app del ejecutivo (que no usa cookies).
+    assert respuesta.json()["refresh_token"]
+
+    # Renovar SOLO con la cookie, sin cuerpo: es lo que hace el panel.
+    renovado = await cliente.post("/v1/auth/refresh")
+    assert renovado.status_code == 200, renovado.text
+    assert renovado.json()["access_token"]
+
+    # Cerrar sesión borra la cookie y revoca la sesión.
+    salida = await cliente.post("/v1/auth/logout")
+    assert salida.status_code == 204
+    reuso = await cliente.post("/v1/auth/refresh")
+    assert reuso.status_code == 401

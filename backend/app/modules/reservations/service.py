@@ -10,7 +10,7 @@ Reglas que este servicio hace cumplir:
 """
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -27,7 +27,7 @@ from app.models.evento import Evento
 from app.models.operaciones import Operacion, OperacionStand, Retencion
 from app.models.usuarios import Usuario
 from app.modules.audit import service as auditoria
-from app.modules.reservations import repository
+from app.modules.reservations import repository, schemas
 from app.modules.reservations.states import Actor, Disparador, validar_transicion
 from app.modules.stands import repository as stands_repo
 from app.modules.stands import service as stands_service
@@ -45,12 +45,55 @@ def exigir_propiedad(usuario: Usuario, operacion: Operacion) -> None:
         raise error_prohibido("Esta operación pertenece a otro ejecutivo.")
 
 
+CAMPOS_FECHA_OPERACION = ("vence_en", "bloqueado_en", "precio_congelado_en", "creado_en")
+
+
+def normalizar_fechas_utc(operacion: Operacion) -> Operacion:
+    """SQLite devuelve fechas sin zona al recargar: se normalizan a UTC, como en vencida()."""
+    for campo in CAMPOS_FECHA_OPERACION:
+        valor = getattr(operacion, campo, None)
+        if valor is not None and valor.tzinfo is None:
+            setattr(operacion, campo, valor.replace(tzinfo=UTC))
+    return operacion
+
+
 async def _recargar_operacion(db: AsyncSession, operacion_id: uuid.UUID) -> Operacion:
-    """Recarga la operación con sus stands: en asíncrono las relaciones no se cargan solas."""
+    """Recarga la operación con sus stands: en asíncrono las relaciones no se cargan solas.
+
+    La consulta usa populate_existing (ver repository.buscar_operacion): tras un cambio de
+    stand la relación debe mostrar la línea nueva (detectado por el humo de W2).
+    """
     operacion = await repository.buscar_operacion(db, operacion_id)
     if operacion is None:  # pragma: no cover - acaba de escribirse en esta transacción
         raise error_no_encontrado("Operación")
-    return operacion
+    return normalizar_fechas_utc(operacion)
+
+
+async def respuesta_operacion(db: AsyncSession, operacion: Operacion) -> schemas.RespuestaOperacion:
+    """Respuesta de operación con el código visible de cada stand en sus líneas."""
+    salida = schemas.RespuestaOperacion.model_validate(operacion)
+    await _poner_codigos(db, [salida])
+    return salida
+
+
+async def respuesta_operaciones(
+    db: AsyncSession, operaciones: list[Operacion]
+) -> list[schemas.RespuestaOperacion]:
+    salidas = [schemas.RespuestaOperacion.model_validate(o) for o in operaciones]
+    await _poner_codigos(db, salidas)
+    return salidas
+
+
+async def _poner_codigos(db: AsyncSession, salidas: list[schemas.RespuestaOperacion]) -> None:
+    """RespuestaLineaStand.codigo no es columna del modelo: se completa desde el stand."""
+    ids = {linea.stand_id for salida in salidas for linea in salida.stands}
+    if not ids:
+        return
+    filas = await db.execute(select(Stand.id, Stand.codigo).where(Stand.id.in_(ids)))
+    codigos = {fila.id: fila.codigo for fila in filas}
+    for salida in salidas:
+        for linea in salida.stands:
+            linea.codigo = codigos.get(linea.stand_id)
 
 
 async def stands_retenidos(db: AsyncSession, *, evento_id: uuid.UUID) -> set[uuid.UUID]:
@@ -150,10 +193,16 @@ def precio_de_linea(stand: Stand, paquete: Paquete | None) -> Decimal:
 async def _asociar_stands(
     db: AsyncSession, *, operacion: Operacion, stands: list[Stand], lineas
 ) -> Decimal:
+    """Asocia las líneas y devuelve el subtotal (docs/07 «Stands y paquetes»).
+
+    El precio del paquete superior REEMPLAZA el de sus stands y no se suma. Con paquetes
+    familiares (Platino 2, Diamante 3) el precio se paga una sola vez por grupo de stands:
+    se reparte en partes iguales entre sus líneas, que comparten `grupo_paquete` (columna
+    prevista en docs/04)."""
     total = Decimal("0.00")
     por_id = {s.id: s for s in stands}
+    resueltas = []
     for linea in lineas:
-        stand = por_id[linea.stand_id]
         # Los beneficios se cargan explícitamente: en asíncrono no hay carga perezosa.
         paquete = (
             await db.scalar(
@@ -164,12 +213,44 @@ async def _asociar_stands(
             if linea.paquete_id
             else None
         )
-        precio = precio_de_linea(stand, paquete)
+        resueltas.append((linea, por_id[linea.stand_id], paquete))
+
+    # Índices de línea cubiertos por un paquete familiar, agrupados por paquete.
+    familiares: dict[uuid.UUID, list[int]] = {}
+    for indice, (_, _, paquete) in enumerate(resueltas):
+        if paquete is not None and paquete.stands_incluidos > 1:
+            familiares.setdefault(paquete.id, []).append(indice)
+
+    precio_por_indice: dict[int, Decimal] = {}
+    grupo_por_indice: dict[int, uuid.UUID] = {}
+    for indices in familiares.values():
+        paquete = resueltas[indices[0]][2]
+        if paquete is None:  # pragma: no cover - solo entran índices con paquete
+            continue
+        incluidos = max(paquete.stands_incluidos, 1)
+        # Se agrupan de «incluidos» en «incluidos»; cada grupo paga el paquete una vez.
+        for inicio in range(0, len(indices), incluidos):
+            bloque = indices[inicio : inicio + incluidos]
+            grupo_id = uuid.uuid4()
+            por_linea = (Decimal(paquete.precio) / len(bloque)).quantize(Decimal("0.01"))
+            resto = Decimal(paquete.precio) - por_linea * len(bloque)
+            for posicion, indice in enumerate(bloque):
+                precio_por_indice[indice] = por_linea + (resto if posicion == 0 else Decimal("0"))
+                grupo_por_indice[indice] = grupo_id
+
+    for indice, (linea, stand, paquete) in enumerate(resueltas):
+        if indice in precio_por_indice:
+            precio = precio_por_indice[indice]
+            grupo = grupo_por_indice[indice]
+        else:
+            precio = precio_de_linea(stand, paquete)
+            grupo = None
         db.add(
             OperacionStand(
                 operacion_id=operacion.id,
                 stand_id=stand.id,
                 paquete_id=linea.paquete_id,
+                grupo_paquete=grupo,
                 precio_aplicado=precio,
                 beneficios="; ".join(b.texto for b in paquete.beneficios) if paquete else None,
                 activo=True,
@@ -504,7 +585,11 @@ async def extender_negociacion(
             "motivo_obligatorio", "El Admin debe indicar el motivo de la extensión.", 422
         )
 
-    base = max(operacion.vence_en or ahora(), ahora())
+    # SQLite devuelve fechas sin zona: se normalizan a UTC (mismo criterio que vencida()).
+    vence = operacion.vence_en
+    if vence is not None and vence.tzinfo is None:
+        vence = vence.replace(tzinfo=UTC)
+    base = max(vence or ahora(), ahora())
     operacion.vence_en = base + timedelta(days=ajuste.negociacion_dias)
     operacion.extensiones += 1
     auditoria.anotar(

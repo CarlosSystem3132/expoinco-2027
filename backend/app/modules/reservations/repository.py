@@ -19,10 +19,15 @@ async def generar_codigo(db: AsyncSession, prefijo: str = "OP") -> str:
 
 
 async def buscar_operacion(db: AsyncSession, operacion_id: uuid.UUID) -> Operacion | None:
+    # populate_existing: sin esto, una relación ya cargada en el mapa de identidad no se
+    # repuebla y la línea nueva tras un cambio de stand no aparece en la respuesta
+    # (detectado por el humo de W2). No se usa expire() porque en asíncrono dispararía
+    # cargas perezosas implícitas.
     return await db.scalar(
         select(Operacion)
         .options(selectinload(Operacion.stands))
         .where(Operacion.id == operacion_id)
+        .execution_options(populate_existing=True)
     )
 
 
@@ -34,15 +39,25 @@ async def operacion_activa_de_stand(db: AsyncSession, stand_id: uuid.UUID) -> Op
     )
 
 
-async def operaciones_vigentes(db: AsyncSession, *, evento_id: uuid.UUID, ejecutivo_id=None):
+async def operaciones_vigentes(
+    db: AsyncSession,
+    *,
+    evento_id: uuid.UUID,
+    ejecutivo_id=None,
+    fases: list[FaseOperacion] | None = None,
+):
+    """Por defecto solo las vigentes; con `fases` se filtra lo que pida el panel (docs/03)."""
+    fases_buscadas = fases or [
+        FaseOperacion.BLOQUEO,
+        FaseOperacion.NEGOCIACION,
+        FaseOperacion.RESERVA,
+    ]
     consulta = (
         select(Operacion)
         .options(selectinload(Operacion.stands))
         .where(
             Operacion.evento_id == evento_id,
-            Operacion.fase.in_(
-                [FaseOperacion.BLOQUEO, FaseOperacion.NEGOCIACION, FaseOperacion.RESERVA]
-            ),
+            Operacion.fase.in_(fases_buscadas),
         )
         .order_by(Operacion.creado_en.desc())
     )

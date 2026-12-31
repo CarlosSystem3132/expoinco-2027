@@ -18,14 +18,21 @@ async def listar_auditoria(
     entidad: str | None = None,
     entidad_id: str | None = None,
     actor_id: uuid.UUID | None = None,
+    accion: str | None = None,
+    desde: str | None = None,
+    hasta: str | None = None,
     limite: int = 100,
     desplazamiento: int = 0,
 ):
+    """Filtros de docs/03: fecha, usuario, acción y entidad. Solo lectura."""
     registros = await service.listar(
         db,
         entidad=entidad,
         entidad_id=entidad_id,
         actor_id=actor_id,
+        accion=accion,
+        desde=desde,
+        hasta=hasta,
         limite=limite,
         desplazamiento=desplazamiento,
     )

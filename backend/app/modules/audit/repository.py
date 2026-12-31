@@ -44,6 +44,7 @@ async def listar(
     entidad: str | None = None,
     entidad_id: str | None = None,
     actor_id: uuid.UUID | None = None,
+    accion: str | None = None,
     desde: str | None = None,
     hasta: str | None = None,
     limite: int = 100,
@@ -52,6 +53,8 @@ async def listar(
     consulta = select(Auditoria).order_by(Auditoria.creado_en.desc())
     if entidad:
         consulta = consulta.where(Auditoria.entidad == entidad)
+    if accion:
+        consulta = consulta.where(Auditoria.accion == accion)
     if entidad_id:
         consulta = consulta.where(Auditoria.entidad_id == str(entidad_id))
     if actor_id:

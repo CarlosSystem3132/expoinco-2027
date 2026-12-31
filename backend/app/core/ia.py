@@ -72,16 +72,18 @@ def sanitizar(texto: str) -> str:
 
 
 async def configuracion(db: AsyncSession) -> dict:
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG_IA))
-    valores = {
-        "proveedores": [],  # [{proveedor, modelo, prioridad, clave_cifrada}]
-        "tope_diario": TOPE_POR_DEFECTO,
-        "hora_analisis": "07:00",
-        "nivel": "preparar",
-    }
-    if registro is not None and isinstance(registro.valor, dict):
-        valores.update({k: v for k, v in registro.valor.items() if v not in (None, "")})
-    return valores
+    from app.core.configuracion_bd import leer_configuracion
+
+    return await leer_configuracion(
+        db,
+        clave=CLAVE_CONFIG_IA,
+        por_defecto={
+            "proveedores": [],  # [{proveedor, modelo, prioridad, clave_cifrada}]
+            "tope_diario": TOPE_POR_DEFECTO,
+            "hora_analisis": "07:00",
+            "nivel": "preparar",
+        },
+    )
 
 
 async def guardar_clave(

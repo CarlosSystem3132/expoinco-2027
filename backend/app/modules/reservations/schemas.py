@@ -63,6 +63,12 @@ class PeticionTransicion(BaseModel):
     motivo: str | None = Field(default=None, max_length=400)
 
 
+class PeticionCancelar(BaseModel):
+    """Cancelación con motivo: el disparador lo deriva el servicio según la fase (docs/07)."""
+
+    motivo: str = Field(min_length=1, max_length=400)
+
+
 class PeticionCambiarStand(BaseModel):
     stand_actual_id: uuid.UUID
     stand_nuevo_id: uuid.UUID

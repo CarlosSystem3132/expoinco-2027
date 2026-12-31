@@ -12,6 +12,7 @@ from app.modules.reservations import (
     repository,
     schemas,
 )
+from app.modules.reservations import service as reservations_service
 
 router = APIRouter(tags=["pagos y excepciones"])
 
@@ -37,16 +38,35 @@ async def registrar_pago(
 
 @router.get("/operaciones/{operacion_id}/pagos", response_model=list[pagos_schemas.RespuestaPago])
 async def listar_pagos(
-    operacion_id: uuid.UUID, db: DBSesion, usuario: AdminOEjecutivo, evento: EventoActivo
+    operacion_id: uuid.UUID,
+    db: DBSesion,
+    usuario: AdminOEjecutivo,
+    evento: EventoActivo,
+    incluir_anulados: bool = True,
 ):
+    """Por defecto todos, con su bandera `anulado`, motivo y devolución: el panel y la app
+    muestran la historia completa de pagos (docs/03 «Reservas y ventas», criterio de W2).
+    Con `incluir_anulados=false` solo los válidos, como antes."""
+    from sqlalchemy import select as _select
+
     from app.core.errors import error_no_encontrado
+    from app.models.operaciones import Pago
     from app.modules.reservations.service import exigir_propiedad
 
     operacion = await repository.buscar_operacion(db, operacion_id)
     if operacion is None:
         raise error_no_encontrado("Operación")
     exigir_propiedad(usuario, operacion)
-    pagos = await pagos_service.pagos_validos(db, operacion_id=operacion_id)
+    if incluir_anulados:
+        pagos = list(
+            (
+                await db.scalars(
+                    _select(Pago).where(Pago.operacion_id == operacion_id).order_by(Pago.numero)
+                )
+            ).all()
+        )
+    else:
+        pagos = await pagos_service.pagos_validos(db, operacion_id=operacion_id)
     return [pagos_schemas.RespuestaPago.model_validate(p) for p in pagos]
 
 
@@ -87,7 +107,7 @@ async def anular_pago(
     operacion = await pagos_service.anular_pago(
         db, pago_id=pago_id, motivo=datos.motivo, actor=admin, evento=evento
     )
-    return schemas.RespuestaOperacion.model_validate(operacion)
+    return await reservations_service.respuesta_operacion(db, operacion)
 
 
 @router.post("/admin/pagos/{pago_id}/devolucion", response_model=pagos_schemas.RespuestaPago)
@@ -117,7 +137,7 @@ async def cambiar_stand(
         actor=usuario,
         evento=evento,
     )
-    return schemas.RespuestaOperacion.model_validate(operacion)
+    return await reservations_service.respuesta_operacion(db, operacion)
 
 
 @router.post(
@@ -139,4 +159,4 @@ async def cancelacion_parcial(
         actor=usuario,
         evento=evento,
     )
-    return schemas.RespuestaOperacion.model_validate(operacion)
+    return await reservations_service.respuesta_operacion(db, operacion)

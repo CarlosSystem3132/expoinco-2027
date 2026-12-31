@@ -12,7 +12,7 @@ from app.core.seguridad_publica import (
     hash_ip,
     validar_turnstile,
 )
-from app.models.enums import Rol
+from app.models.enums import FaseOperacion, Rol
 from app.modules.reservations import repository, schemas, service, web_service
 
 router = APIRouter(tags=["reservas y ventas"])
@@ -71,14 +71,33 @@ async def iniciar_venta(
     evento: EventoActivo,
 ):
     """Venta directa desde el plano: Disponible -> En negociación (docs/07)."""
-    return await service.iniciar_negociacion(db, datos=datos, evento=evento, usuario=usuario)
+    operacion = await service.iniciar_negociacion(db, datos=datos, evento=evento, usuario=usuario)
+    return await service.respuesta_operacion(db, operacion)
 
 
 @router.get("/operaciones", response_model=list[schemas.RespuestaOperacion])
-async def listar_operaciones(db: DBSesion, usuario: AdminOEjecutivo, evento: EventoActivo):
-    """El ejecutivo ve solo las suyas; el Admin, todas (docs/07)."""
+async def listar_operaciones(
+    db: DBSesion,
+    usuario: AdminOEjecutivo,
+    evento: EventoActivo,
+    fase: FaseOperacion | None = None,
+    incluir_cerradas: bool = False,
+):
+    """El ejecutivo ve solo las suyas; el Admin, todas (docs/07).
+
+    Sin parámetros devuelve las vigentes (app del ejecutivo). El panel de Reservas y ventas
+    pide `incluir_cerradas=true` para ver también ventas, canceladas y expiradas, o `fase`
+    para un filtro concreto (docs/03 «Reservas y ventas. Lista y filtros»)."""
     ejecutivo_id = None if usuario.rol == Rol.ADMIN else usuario.id
-    return await repository.operaciones_vigentes(db, evento_id=evento.id, ejecutivo_id=ejecutivo_id)
+    fases: list[FaseOperacion] | None = None
+    if fase is not None:
+        fases = [fase]
+    elif incluir_cerradas:
+        fases = list(FaseOperacion)
+    operaciones = await repository.operaciones_vigentes(
+        db, evento_id=evento.id, ejecutivo_id=ejecutivo_id, fases=fases
+    )
+    return await service.respuesta_operaciones(db, operaciones)
 
 
 @router.get("/operaciones/{operacion_id}", response_model=schemas.RespuestaOperacion)
@@ -89,7 +108,7 @@ async def obtener_operacion(operacion_id: uuid.UUID, db: DBSesion, usuario: Admi
     if operacion is None:
         raise error_no_encontrado("Operación")
     service.exigir_propiedad(usuario, operacion)
-    return operacion
+    return await service.respuesta_operacion(db, operacion)
 
 
 @router.post("/operaciones/{operacion_id}/transicion", response_model=schemas.RespuestaOperacion)
@@ -99,13 +118,14 @@ async def transicion(
     db: DBSesion,
     usuario: AdminOEjecutivo,
 ):
-    return await service.aplicar_transicion(
+    operacion = await service.aplicar_transicion(
         db,
         operacion_id=operacion_id,
         disparador=datos.disparador,
         usuario=usuario,
         motivo=datos.motivo,
     )
+    return await service.respuesta_operacion(db, operacion)
 
 
 @router.post("/operaciones/{operacion_id}/extender", response_model=schemas.RespuestaOperacion)
@@ -115,18 +135,20 @@ async def extender(
     usuario: AdminOEjecutivo,
     motivo: str | None = None,
 ):
-    return await service.extender_negociacion(
+    operacion = await service.extender_negociacion(
         db, operacion_id=operacion_id, usuario=usuario, motivo=motivo
     )
+    return await service.respuesta_operacion(db, operacion)
 
 
 @router.post("/operaciones/{operacion_id}/cancelar", response_model=schemas.RespuestaOperacion)
 async def cancelar(
     operacion_id: uuid.UUID,
-    datos: schemas.PeticionTransicion,
+    datos: schemas.PeticionCancelar,
     db: DBSesion,
     usuario: AdminOEjecutivo,
 ):
-    return await service.cancelar_negociacion(
+    operacion = await service.cancelar_negociacion(
         db, operacion_id=operacion_id, usuario=usuario, motivo=datos.motivo
     )
+    return await service.respuesta_operacion(db, operacion)
