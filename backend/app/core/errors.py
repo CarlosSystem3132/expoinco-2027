@@ -79,6 +79,9 @@ async def manejar_http(_: Any, exc: Exception) -> JSONResponse:
 
 async def manejar_error_inesperado(_: Any, exc: Exception) -> JSONResponse:
     # Nunca se devuelven trazas ni datos internos al cliente (AGENTS.md).
+    from app.core.registro import obtener_logger
+
+    obtener_logger(__name__).error("error_interno_no_controlado", motivo=type(exc).__name__)
     return JSONResponse(
         status_code=500,
         content={

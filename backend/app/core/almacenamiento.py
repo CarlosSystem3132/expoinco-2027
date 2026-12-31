@@ -46,6 +46,17 @@ def validar_archivo(nombre: str, mime: str, tamano: int, *, permitir_xlsx: bool 
         )
 
 
+def _cliente_r2(ajuste):
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=ajuste.r2_endpoint,
+        aws_access_key_id=ajuste.r2_access_key_id,
+        aws_secret_access_key=ajuste.r2_secret_access_key,
+    )
+
+
 async def guardar_archivo(
     db, *, nombre: str, mime: str, contenido: bytes, permitir_xlsx: bool = False
 ) -> Archivo:
@@ -56,14 +67,7 @@ async def guardar_archivo(
 
     ajuste = get_settings()
     if ajuste.r2_endpoint and ajuste.r2_bucket:
-        import boto3
-
-        cliente = boto3.client(
-            "s3",
-            endpoint_url=ajuste.r2_endpoint,
-            aws_access_key_id=ajuste.r2_access_key_id,
-            aws_secret_access_key=ajuste.r2_secret_access_key,
-        )
+        cliente = _cliente_r2(ajuste)
         cliente.put_object(Bucket=ajuste.r2_bucket, Key=ruta, Body=contenido, ContentType=mime)
     else:
         destino = _DIRECTORIO_LOCAL / ruta
@@ -79,17 +83,11 @@ async def guardar_archivo(
 async def leer_archivo(archivo: Archivo) -> bytes:
     ajuste = get_settings()
     if ajuste.r2_endpoint and ajuste.r2_bucket:
-        import boto3
-
-        cliente = boto3.client(
-            "s3",
-            endpoint_url=ajuste.r2_endpoint,
-            aws_access_key_id=ajuste.r2_access_key_id,
-            aws_secret_access_key=ajuste.r2_secret_access_key,
-        )
+        cliente = _cliente_r2(ajuste)
         respuesta = cliente.get_object(Bucket=ajuste.r2_bucket, Key=archivo.ruta_privada)
         return respuesta["Body"].read()
-    origen = _DIRECTORIO_LOCAL / archivo.ruta_privada
-    if not origen.exists():
+    raiz = _DIRECTORIO_LOCAL.resolve()
+    origen = (raiz / archivo.ruta_privada).resolve()
+    if not origen.is_relative_to(raiz) or not origen.exists():
         raise APIError("archivo_no_encontrado", "El archivo no está disponible.", 404)
     return origen.read_bytes()

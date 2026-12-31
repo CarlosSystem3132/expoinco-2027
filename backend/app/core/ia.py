@@ -18,13 +18,13 @@ import re
 import time
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cifrado import cifrar, descifrar
+from app.core.configuracion_bd import guardar_configuracion_bd, leer_configuracion
 from app.core.registro import obtener_logger
 from app.models.agente import EjecucionAgente
-from app.models.evento import Configuracion
 
 log = obtener_logger(__name__)
 
@@ -72,8 +72,6 @@ def sanitizar(texto: str) -> str:
 
 
 async def configuracion(db: AsyncSession) -> dict:
-    from app.core.configuracion_bd import leer_configuracion
-
     return await leer_configuracion(
         db,
         clave=CLAVE_CONFIG_IA,
@@ -96,7 +94,6 @@ async def guardar_clave(
         raise APIError(
             "proveedor_invalido", "Los proveedores iniciales son gemini, groq y openrouter.", 422
         )
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG_IA))
     valores = await configuracion(db)
     proveedores = [p for p in valores.get("proveedores", []) if p["proveedor"] != proveedor]
     proveedores.append(
@@ -109,11 +106,9 @@ async def guardar_clave(
     )
     proveedores.sort(key=lambda p: p["prioridad"])
     valores["proveedores"] = proveedores
-    if registro is None:
-        db.add(Configuracion(clave=CLAVE_CONFIG_IA, valor=valores, version=1, evento_id=evento_id))
-    else:
-        registro.valor = valores
-        registro.version += 1
+    await guardar_configuracion_bd(
+        db, clave=CLAVE_CONFIG_IA, valores=valores, evento_id=evento_id
+    )
     await db.commit()
     return await estado_publico(db)
 
@@ -140,10 +135,14 @@ async def estado_publico(db: AsyncSession) -> dict:
 
 async def llamadas_de_hoy(db: AsyncSession) -> int:
     desde = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    filas = (
-        await db.scalars(select(EjecucionAgente).where(EjecucionAgente.creado_en >= desde))
-    ).all()
-    return len(filas)
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(EjecucionAgente)
+            .where(EjecucionAgente.creado_en >= desde)
+        )
+        or 0
+    )
 
 
 async def hay_cupo(db: AsyncSession) -> bool:
@@ -211,7 +210,8 @@ async def generar_json(
                     disparador=disparador,
                     proveedor=nombre,
                     modelo=proveedor_cfg.get("modelo"),
-                    resultado=f"error: {type(error).__name__}",
+                    resultado="error",
+                    error=type(error).__name__[:400],
                 )
             )
             await db.commit()

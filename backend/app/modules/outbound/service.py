@@ -17,13 +17,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cifrado import cifrar, descifrar
+from app.core.configuracion_bd import guardar_configuracion_bd, leer_configuracion
 from app.core.correo import REMITENTE_EMC, enviar_por_relay
-from app.core.errors import APIError, error_conflicto, error_no_encontrado
+from app.core.errors import APIError, error_conflicto, error_no_encontrado, error_prohibido
 from app.core.telefonos import normalizar_whatsapp
 from app.models.documentos import Envio, Exclusion
 from app.models.empresas import Empresa
 from app.models.enums import EstadoEnvio, Rol
-from app.models.evento import Configuracion, Evento
+from app.models.evento import Evento
 from app.models.usuarios import Notificacion, Usuario
 from app.modules.audit import service as auditoria
 
@@ -34,10 +35,7 @@ CLAVE_CONFIG_CORREO = "correo"
 
 
 async def configuracion_correo(db: AsyncSession) -> dict:
-    registro = await db.scalar(
-        select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG_CORREO)
-    )
-    return registro.valor if registro and isinstance(registro.valor, dict) else {}
+    return await leer_configuracion(db, clave=CLAVE_CONFIG_CORREO, por_defecto={})
 
 
 async def guardar_cuenta_correo(
@@ -45,11 +43,8 @@ async def guardar_cuenta_correo(
 ) -> dict:
     """Registra la contraseña del buzón y sus topes, cifrados (Admin). No se devuelve nunca."""
     if actor.rol != Rol.ADMIN:
-        from app.core.errors import error_prohibido
-
         raise error_prohibido("Solo el Admin configura la cuenta de envío.")
-    actual = await configuracion_correo(db)
-    valores = dict(actual)
+    valores = await configuracion_correo(db)
     if datos.password_buzon is not None:
         # Cifrada en el servidor: se escribe y no se vuelve a mostrar (docs/09, docs/14 §4).
         valores["password_buzon_cifrada"] = cifrar(datos.password_buzon)
@@ -64,16 +59,9 @@ async def guardar_cuenta_correo(
     if datos.calentamiento_activo is not None:
         valores["calentamiento_activo"] = datos.calentamiento_activo
 
-    registro = await db.scalar(
-        select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG_CORREO)
+    await guardar_configuracion_bd(
+        db, clave=CLAVE_CONFIG_CORREO, valores=valores, evento_id=evento_id
     )
-    if registro is None:
-        db.add(
-            Configuracion(clave=CLAVE_CONFIG_CORREO, valor=valores, version=1, evento_id=evento_id)
-        )
-    else:
-        registro.valor = valores
-        registro.version += 1
     auditoria.anotar(
         db,
         actor=actor,
@@ -137,8 +125,6 @@ async def limite_de_hoy(db: AsyncSession) -> int | None:
 
 async def crear_exclusion(db: AsyncSession, *, datos, actor: Usuario) -> Exclusion:
     if actor.rol != Rol.ADMIN:
-        from app.core.errors import error_prohibido
-
         raise error_prohibido("Solo el Admin gestiona las exclusiones.")
     tipo = datos.tipo
     valor = datos.valor.strip().lower() if tipo in ("correo", "dominio") else datos.valor.strip()
@@ -172,8 +158,6 @@ async def listar_exclusiones(db: AsyncSession) -> list[Exclusion]:
 
 async def eliminar_exclusion(db: AsyncSession, *, exclusion_id: uuid.UUID, actor: Usuario) -> None:
     if actor.rol != Rol.ADMIN:
-        from app.core.errors import error_prohibido
-
         raise error_prohibido("Solo el Admin gestiona las exclusiones.")
     exclusion = await db.get(Exclusion, exclusion_id)
     if exclusion is None:
@@ -218,8 +202,14 @@ async def esta_excluido(
 async def registrar_baja(
     db: AsyncSession, *, correo: str, motivo: str = "Baja solicitada por el destinatario"
 ) -> Exclusion:
-    """Enlace de baja: el correo queda excluido de todo envío futuro (docs/09)."""
-    exclusion = Exclusion(tipo="correo", valor=correo.strip().lower(), motivo=motivo)
+    """Enlace de baja: el correo queda excluido de todo envío futuro (docs/09). Idempotente."""
+    valor = correo.strip().lower()
+    existente = await db.scalar(
+        select(Exclusion).where(Exclusion.tipo == "correo", Exclusion.valor == valor)
+    )
+    if existente is not None:
+        return existente
+    exclusion = Exclusion(tipo="correo", valor=valor, motivo=motivo)
     db.add(exclusion)
     await db.flush()
     return exclusion

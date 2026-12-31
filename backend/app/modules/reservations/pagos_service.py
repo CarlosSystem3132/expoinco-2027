@@ -27,7 +27,7 @@ from app.core.config import get_settings
 from app.core.errors import APIError, error_conflicto, error_no_encontrado, error_prohibido
 from app.core.security import ahora
 from app.models.enums import Conciliacion, EstadoStand, FaseOperacion, Rol
-from app.models.evento import Configuracion, Evento
+from app.models.evento import Evento
 from app.models.operaciones import Operacion, Pago
 from app.models.usuarios import Usuario
 from app.modules.audit import service as auditoria
@@ -69,27 +69,30 @@ async def saldo_de_operacion(db: AsyncSession, *, operacion: Operacion, evento: 
     }
 
 
+async def _config_pagos(db: AsyncSession) -> dict:
+    from app.core.configuracion_bd import leer_configuracion
+
+    return await leer_configuracion(db, clave="pagos", por_defecto={})
+
+
 async def fecha_limite_saldo(db: AsyncSession, *, evento: Evento):
     """Fecha tope del saldo: la configurada por el Admin o 15 días antes de la feria."""
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == "pagos"))
-    if registro is not None and isinstance(registro.valor, dict):
+    valor = await _config_pagos(db)
+    texto = valor.get("fecha_limite_saldo")
+    if texto:
         from datetime import date
 
-        texto = registro.valor.get("fecha_limite_saldo")
-        if texto:
-            try:
-                return date.fromisoformat(texto)
-            except ValueError:
-                pass
+        try:
+            return date.fromisoformat(texto)
+        except ValueError:
+            pass
     return evento.fecha_inicio - timedelta(days=15)
 
 
 async def tipo_cambio_vigente(db: AsyncSession) -> Decimal | None:
     """El Admin fija el tipo de cambio; sin él no se aceptan pagos en Bs (RF-49)."""
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == "pagos"))
-    if registro is None or not isinstance(registro.valor, dict):
-        return None
-    valor = registro.valor.get("tipo_cambio")
+    valores = await _config_pagos(db)
+    valor = valores.get("tipo_cambio")
     if valor in (None, ""):
         return None
     try:

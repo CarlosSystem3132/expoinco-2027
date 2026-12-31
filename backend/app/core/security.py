@@ -8,7 +8,6 @@ from typing import Any
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 from app.core.config import get_settings
 from app.core.errors import error_no_autenticado
@@ -36,7 +35,7 @@ def verificar_password(hash_guardado: str, password: str) -> bool:
     try:
         _ph.verify(hash_guardado, password)
         return True
-    except (VerifyMismatchError, InvalidHashError, Exception):
+    except Exception:
         return False
 
 
@@ -49,13 +48,14 @@ def password_necesita_rehash(hash_guardado: str) -> bool:
 
 def crear_access_token(usuario_id: uuid.UUID, rol: str, extra: dict[str, Any] | None = None) -> str:
     s = get_settings()
-    expira = ahora() + timedelta(minutes=s.jwt_access_minutes)
+    momento = ahora()
+    expira = momento + timedelta(minutes=s.jwt_access_minutes)
     carga: dict[str, Any] = {
         "sub": str(usuario_id),
         "rol": rol,
         "tipo": "access",
         "exp": expira,
-        "iat": ahora(),
+        "iat": momento,
         "jti": secrets.token_urlsafe(16),
     }
     if extra:

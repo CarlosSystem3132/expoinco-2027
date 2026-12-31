@@ -61,8 +61,10 @@ async def confirmar_reserva_web(
     #    el mismo detector de duplicados que el alta manual.
     from app.modules.companies import schemas as empresas_schemas
 
+    rubro_id = await empresas_service.resolver_rubro_id(db, rubro=datos.rubro)
     datos_empresa = empresas_schemas.PeticionCrearEmpresa(
         razon_social=datos.empresa,
+        rubro_id=rubro_id,
         correo=datos.correo,
         whatsapp=datos.whatsapp,
         telefono=datos.telefono,

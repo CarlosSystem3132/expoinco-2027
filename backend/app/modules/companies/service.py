@@ -37,6 +37,24 @@ def exigir_propiedad(usuario: Usuario, empresa: Empresa) -> None:
         raise error_prohibido("Esta empresa pertenece a otro ejecutivo o no está asignada.")
 
 
+async def resolver_rubro_id(db: AsyncSession, *, rubro: str | None) -> uuid.UUID | None:
+    """Resuelve un rubro (UUID o nombre) del formulario web al `rubro_id` del catálogo."""
+    if not rubro or not rubro.strip():
+        return None
+    texto = rubro.strip()
+    from sqlalchemy import func, select
+
+    from app.models.evento import Rubro
+
+    try:
+        rubro_uuid = uuid.UUID(texto)
+    except ValueError:
+        rubro_uuid = None
+    if rubro_uuid is not None:
+        return await db.scalar(select(Rubro.id).where(Rubro.id == rubro_uuid))
+    return await db.scalar(select(Rubro.id).where(func.lower(Rubro.nombre) == texto.lower()))
+
+
 async def _validar_duplicado(
     db: AsyncSession,
     *,

@@ -22,8 +22,10 @@ from app.modules.reservations.web_service import enlace_whatsapp
 async def registrar_contacto_web(db: AsyncSession, *, datos, evento: Evento) -> dict:
     """Alta o vinculación de la empresa + aviso al ejecutivo + enlace `wa.me` (RF-15)."""
     origen = Origen.WHATSAPP_WEB if datos.origen == "whatsapp_web" else Origen.CHAT
+    rubro_id = await empresas_service.resolver_rubro_id(db, rubro=datos.rubro)
     datos_empresa = empresas_schemas.PeticionCrearEmpresa(
         razon_social=datos.empresa,
+        rubro_id=rubro_id,
         correo=datos.correo,
         whatsapp=datos.whatsapp,
         telefono=datos.telefono,

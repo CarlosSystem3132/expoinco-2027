@@ -89,6 +89,10 @@ EventoActivo = Annotated[Evento, Depends(evento_activo)]
 
 def secreto_tareas_valido(x_secreto_tareas: Annotated[str | None, Header()] = None) -> None:
     """Solo el programador externo puede llamar a /v1/internal/* (docs/06)."""
+    import secrets
+
     esperado = get_settings().secreto_tareas
-    if not esperado or not x_secreto_tareas or x_secreto_tareas != esperado:
+    if not esperado or not x_secreto_tareas or not secrets.compare_digest(
+        x_secreto_tareas, esperado
+    ):
         raise error_prohibido("Secreto de tareas inválido.")

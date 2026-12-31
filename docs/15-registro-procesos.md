@@ -1052,3 +1052,37 @@ La prueba se ejecutó 10 veces seguidas sin ningún fallo (no es frágil). `test
 
 **Resultado.** Un solo `npm install` en `frontend/`, un solo puerto (`4321`: sitio en `/` y panel en `/panel`), una sola compilación (`frontend/dist/`) y cero recursos duplicados.
 
+---
+
+## Entrada 24 · 2026-12-31 · Pruebas, corrección de errores, duplicaciones y huecos en el backend
+
+**Encargo.** «Realiza un test, corrige errores de código, duplicaciones, huecos, redundantes. Inicia con el backend.»
+
+### Errores, huecos y duplicaciones corregidos
+
+| Tipo | Hallazgo | Corrección |
+|---|---|---|
+| Hueco / Error | `confirmar_reserva_web` (`web_service.py`) y `registrar_contacto_web` (`leads/service.py`) recibían `rubro` pero no lo guardaban como `rubro_id` en la empresa | Nuevo helper compartido `resolver_rubro_id` en `companies/service.py` (UUID o nombre sin distinción de mayúsculas, sobre la tabla global `Rubro`) y uso en ambos flujos |
+| Error | `outbound/service.py`: `registrar_baja` no verificaba si el correo ya estaba excluido y podía duplicar filas | `registrar_baja` ahora es idempotente; se retiraron 3 imports locales repetidos de `error_prohibido` |
+| Rendimiento / Error | `app/core/ia.py`: `llamadas_de_hoy` traía todas las filas a memoria para hacer `len()`; los fallos dejaban la columna `error` vacía | Conteo en SQL con `func.count()` y persistencia de `resultado="error"` + `error=type(error).__name__` |
+| Rendimiento | `chat/chat_web_service.py`: consulta N+1 en `historial` (una consulta de `ChatMensaje` por chat) | Una sola consulta `ChatMensaje.chat_id.in_(...)` agrupada en memoria |
+| Seguridad | `app/core/deps.py`: comparación `!=` directa de `SECRETO_TAREAS` | Sustituida por `secrets.compare_digest` |
+| Seguridad | `app/core/almacenamiento.py`: creación duplicada de `boto3.client` y sin validación de traversal en lectura local | Extraído `_cliente_r2()` y validación `is_relative_to(raiz)` en `leer_archivo` |
+| Observabilidad | `app/core/errors.py`: `manejar_error_inesperado` silenciaba la excepción sin registro | Registro del tipo de excepción (`motivo=type(exc).__name__`, sin PII ni trazas al cliente) |
+| Error / Duplicación | `internal/tareas_service.py`: 3 consultas idénticas a `Rol.ADMIN` sin filtrar `EstadoUsuario.ACTIVO`, constante mágica `3` y asignación redundante `envio.estado = FALLIDO` | Extraído `_obtener_admin_activo(db)`, reutilizado `INTENTOS_MAXIMOS` y eliminada la asignación muerta |
+| Duplicación | Upserts y lecturas repetidas de `Configuracion` en `ia.py`, `outbound/service.py`, `chat_web_service.py`, `admin_agente_service.py`, `documents/service.py` y `pagos_service.py` | Añadido `guardar_configuracion_bd` en `app/core/configuracion_bd.py` y reutilizado junto con `leer_configuracion`; eliminados imports `Configuracion` sin usar |
+| Redundancia | `app/core/security.py`: `except (VerifyMismatchError, InvalidHashError, Exception)` y doble llamada a `ahora()` en `crear_access_token` | Simplificado el `except`, retirados imports sin usar y reutilizado `momento = ahora()` |
+| Pruebas / DX | `pytest` directo fallaba con `ModuleNotFoundError: app` | Añadido `pythonpath = ["."]` en `backend/pyproject.toml` |
+
+### Verificación ejecutada
+
+| Comprobación | Resultado |
+|---|---|
+| Baseline previo (`pytest`, SQLite) | 231 pasan, 1 omitida (`test_07`) |
+| `ruff check app tests` y `mypy app` | **0 errores** en 133 archivos |
+| Nueva suite `tests/test_24_auditoria_backend.py` (8 pruebas) + suites afectadas (`test_12`, `test_16`, `test_17`, `test_18`, `test_21`, `test_22`, `test_23`) | **83 pasan** en SQLite |
+| **PostgreSQL 16 real (Docker temporal)**: `test_07_concurrencia_postgres.py`, `test_08_carreras_reservas.py` y `test_24_auditoria_backend.py` | **12 pasan** (`test_07` 1/1, `test_08` 3/3, `test_24` 8/8); contenedor temporal detenido y eliminado |
+
+**Nota.** Con `test_07_concurrencia_postgres.py` superado contra PostgreSQL 16 real queda cerrado el pendiente de verificación de concurrencia de B1 (`docs/11 §12`).
+
+

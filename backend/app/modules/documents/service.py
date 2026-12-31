@@ -28,7 +28,7 @@ from app.models.catalogo import CuentaPago, Paquete, Stand
 from app.models.documentos import Documento, PlantillaVersion
 from app.models.empresas import Empresa
 from app.models.enums import EstadoPlantilla, Rol, TipoPlantilla
-from app.models.evento import Configuracion, Evento, Rubro
+from app.models.evento import Evento, Rubro
 from app.models.operaciones import Operacion
 from app.models.usuarios import Usuario
 from app.modules.audit import service as auditoria
@@ -85,8 +85,9 @@ async def _paquete_con_beneficios(db: AsyncSession, paquete_id: uuid.UUID | None
 
 
 async def _config(db: AsyncSession, clave: str) -> dict:
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == clave))
-    return registro.valor if registro and isinstance(registro.valor, dict) else {}
+    from app.core.configuracion_bd import leer_configuracion
+
+    return await leer_configuracion(db, clave=clave, por_defecto={})
 
 
 async def _stands_del_documento(db, datos, operacion: Operacion | None) -> list[dict]:

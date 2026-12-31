@@ -10,11 +10,12 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.configuracion_bd import guardar_configuracion_bd, leer_configuracion
 from app.core.errors import error_prohibido
 from app.core.seguridad_publica import exigir_tasa, hash_ip
 from app.models.documentos import ChatMensaje, ChatWeb
 from app.models.enums import Rol
-from app.models.evento import Configuracion, Evento
+from app.models.evento import Evento
 from app.models.usuarios import Usuario
 from app.modules.audit import service as auditoria
 from app.modules.faq import service as faq_service
@@ -32,8 +33,6 @@ CONFIG_POR_DEFECTO = {
 
 
 async def configuracion(db: AsyncSession) -> dict:
-    from app.core.configuracion_bd import leer_configuracion
-
     return await leer_configuracion(db, clave=CLAVE_CONFIG, por_defecto=CONFIG_POR_DEFECTO)
 
 
@@ -45,12 +44,7 @@ async def guardar_configuracion(
     valores = await configuracion(db)
     cambios = datos.model_dump(exclude_unset=True)
     valores.update({k: v for k, v in cambios.items() if v not in (None, "")})
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG))
-    if registro is None:
-        db.add(Configuracion(clave=CLAVE_CONFIG, valor=valores, version=1, evento_id=evento_id))
-    else:
-        registro.valor = valores
-        registro.version += 1
+    await guardar_configuracion_bd(db, clave=CLAVE_CONFIG, valores=valores, evento_id=evento_id)
     auditoria.anotar(
         db,
         actor=actor,
@@ -142,24 +136,29 @@ async def historial(db: AsyncSession, *, evento_id: uuid.UUID, limite: int = 100
             .limit(min(limite, 500))
         )
     ).all()
-    salida = []
-    for chat in chats:
-        mensajes = (
-            await db.scalars(
-                select(ChatMensaje)
-                .where(ChatMensaje.chat_id == chat.id)
-                .order_by(ChatMensaje.creado_en)
-            )
-        ).all()
-        salida.append(
-            {
-                "id": str(chat.id),
-                "fecha": chat.creado_en,
-                "intencion": chat.intencion,
-                "derivada": chat.derivada,
-                "mensajes": [
-                    {"autor": m.autor, "texto": m.texto, "fecha": m.creado_en} for m in mensajes
-                ],
-            }
+    if not chats:
+        return []
+    chat_ids = [c.id for c in chats]
+    mensajes_todos = (
+        await db.scalars(
+            select(ChatMensaje)
+            .where(ChatMensaje.chat_id.in_(chat_ids))
+            .order_by(ChatMensaje.creado_en)
         )
-    return salida
+    ).all()
+    por_chat: dict[uuid.UUID, list[ChatMensaje]] = {}
+    for mensaje in mensajes_todos:
+        por_chat.setdefault(mensaje.chat_id, []).append(mensaje)
+    return [
+        {
+            "id": str(chat.id),
+            "fecha": chat.creado_en,
+            "intencion": chat.intencion,
+            "derivada": chat.derivada,
+            "mensajes": [
+                {"autor": m.autor, "texto": m.texto, "fecha": m.creado_en}
+                for m in por_chat.get(chat.id, [])
+            ],
+        }
+        for chat in chats
+    ]

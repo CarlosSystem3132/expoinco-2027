@@ -90,11 +90,23 @@ async def avisos_de_vencimiento(db: AsyncSession, *, evento: Evento) -> dict:
     return {"negociaciones_avisadas": avisadas}
 
 
+async def _obtener_admin_activo(db: AsyncSession) -> Usuario | None:
+    from app.models.enums import EstadoUsuario
+
+    return (
+        await db.scalars(
+            select(Usuario)
+            .where(Usuario.rol == Rol.ADMIN, Usuario.estado == EstadoUsuario.ACTIVO)
+            .limit(1)
+        )
+    ).first()
+
+
 async def avisos_de_cuotas_vencidas(db: AsyncSession, *, evento: Evento) -> dict:
     """Saldo vencido: alerta diaria al Admin y al ejecutivo; el Admin decide (docs/07)."""
     from app.modules.reservations.pagos_service import saldo_de_operacion
 
-    admin = (await db.scalars(select(Usuario).where(Usuario.rol == Rol.ADMIN).limit(1))).first()
+    admin = await _obtener_admin_activo(db)
     alertas = 0
     operaciones = (
         await db.scalars(
@@ -151,7 +163,7 @@ async def aviso_de_empresas_sin_asignar(db: AsyncSession, *, evento: Evento) -> 
     )
     if cuantas == 0:
         return {"sin_asignar": 0, "alerta_creada": False}
-    admin = (await db.scalars(select(Usuario).where(Usuario.rol == Rol.ADMIN).limit(1))).first()
+    admin = await _obtener_admin_activo(db)
     creada = False
     if admin is not None:
         creada = await _notificar_una_vez(
@@ -172,21 +184,19 @@ async def aviso_de_empresas_sin_asignar(db: AsyncSession, *, evento: Evento) -> 
 
 async def procesar_cola_de_correo(db: AsyncSession) -> dict:
     """Reintenta los envíos en cola y avisa al Admin si la cuenta falla (docs/06, RF-30)."""
+    from app.core.correo import enviar_por_relay
+    from app.modules.outbound.service import INTENTOS_MAXIMOS
 
     en_cola = (
         await db.scalars(select(Envio).where(Envio.estado == EstadoEnvio.EN_COLA).limit(50))
     ).all()
     enviados, fallidos = 0, 0
     for envio in en_cola:
-        if envio.intentos >= 3:
+        if envio.intentos >= INTENTOS_MAXIMOS:
             envio.estado = EstadoEnvio.FALLIDO
-            envio.error = envio.error or "superó los 3 intentos"
+            envio.error = envio.error or f"superó los {INTENTOS_MAXIMOS} intentos"
             fallidos += 1
             continue
-        envio.estado = EstadoEnvio.FALLIDO  # reintentar_envio exige estado fallido
-        await db.flush()
-        from app.core.correo import enviar_por_relay
-
         resultado = await enviar_por_relay(
             destinatario=envio.destinatario,
             asunto="Documento EXPOINCO 2027",
@@ -211,7 +221,7 @@ async def procesar_cola_de_correo(db: AsyncSession) -> dict:
     )
     aviso = False
     if con_error > 0:
-        admin = (await db.scalars(select(Usuario).where(Usuario.rol == Rol.ADMIN).limit(1))).first()
+        admin = await _obtener_admin_activo(db)
         if admin is not None:
             aviso = await _notificar_una_vez(
                 db,

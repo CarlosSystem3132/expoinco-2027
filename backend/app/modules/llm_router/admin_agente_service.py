@@ -60,19 +60,14 @@ async def guardar_configuracion(
 ) -> dict:
     if actor.rol != Rol.ADMIN:
         raise error_prohibido("Solo el Admin configura su agente.")
-    from app.models.evento import Configuracion
+    from app.core.configuracion_bd import guardar_configuracion_bd
 
     valores = await configuracion(db)
     cambios = datos.model_dump(exclude_unset=True)
     if "nivel" in cambios and cambios["nivel"] not in NIVELES:
         raise APIError("nivel_invalido", "El nivel es sugerir, preparar o automatico.", 422)
     valores.update({k: v for k, v in cambios.items() if v not in (None, "")})
-    registro = await db.scalar(select(Configuracion).where(Configuracion.clave == CLAVE_CONFIG))
-    if registro is None:
-        db.add(Configuracion(clave=CLAVE_CONFIG, valor=valores, version=1, evento_id=evento_id))
-    else:
-        registro.valor = valores
-        registro.version += 1
+    await guardar_configuracion_bd(db, clave=CLAVE_CONFIG, valores=valores, evento_id=evento_id)
     auditoria.anotar(
         db,
         actor=actor,
