@@ -1031,3 +1031,24 @@ La prueba se ejecutó 10 veces seguidas sin ningún fallo (no es frágil). `test
 | 4 | Exactitud verificada contra el código antes de escribir: cabecera real `X-Relay-Secreto` y `X-Secreto-Tareas`, rutas `/v1/internal/minuto`, remitente fijo `ventas@`, modelos por defecto de los tres proveedores, límites del chat, colores de marca, siembra del arranque en la clave «empresa» (el correo de envío ya viene puesto) | Sin datos inventados |
 
 **Decisiones.** El relay no existía como archivo en el repositorio (docs/06 lo mencionaba y T4 lo dejó pendiente de verificar): la guía incluye su código completo para que el propietario pueda montarlo sin depender de nadie, y declara la alternativa ya prevista en docs/06 (servicio de correo por HTTPS o instancia pagada). La guía nombra los términos necesarios (hPanel, variables, DNS) pero explica cada paso en lenguaje llano, para el propietario sin perfil técnico.
+
+---
+
+## Entrada 23 · 2026-12-31 · Unificación del panel Admin dentro de `frontend/src/`
+
+**Encargo.** Corregir la estructura de `frontend/` para que el panel viva dentro de `frontend/src/` reutilizando dependencias, recursos y un único servidor de desarrollo, conforme a `docs/02` y `docs/11` («panel en Astro dentro del proyecto existente»).
+
+**Procesos ejecutados.**
+1. Movidos los archivos del panel desde `frontend/panel/src/` hacia `frontend/src/`:
+   - `frontend/src/layouts/PanelLayout.astro`
+   - `frontend/src/styles/panel.css`
+   - `frontend/src/lib/panel/` (`api.ts`, `auth.ts`)
+   - `frontend/src/components/panel/` (los 20 `.tsx` del panel)
+   - `frontend/src/pages/panel/` (las 19 páginas `.astro`, con la raíz en `/panel` redirigiendo a `/panel/inicio`)
+2. Actualizadas las rutas de importación relativas y prefijadas todas las rutas internas del panel con `/panel/` (menú lateral, redirecciones de sesión, alertas de Inicio y enlaces entre Configuración y Cuentas/QR).
+3. Eliminado `frontend/panel/` completo (incluidos `package.json`, `package-lock.json`, `astro.config.mjs`, `tsconfig.json`, el logo duplicado `expoinco-logo.jpg` —ya existente en `frontend/public/assets/` con idéntico MD5— y los 23 archivos `.js` compilados que habían quedado sueltos junto a los `.tsx`/`.ts`).
+4. Eliminado `frontend/tsconfig.islas.json`, que apuntaba a `./panel/node_modules/@types/react`.
+5. Actualizados `README.md`, `docs/14-acta-decisiones.md` (T16), `docs/16-guia-arranque.md` (§15 y §16), `backend/.env.example` y `backend/docker-compose.yml` (`CORS_ORIGENES` unificado a `http://localhost:4321`).
+
+**Resultado.** Un solo `npm install` en `frontend/`, un solo puerto (`4321`: sitio en `/` y panel en `/panel`), una sola compilación (`frontend/dist/`) y cero recursos duplicados.
+

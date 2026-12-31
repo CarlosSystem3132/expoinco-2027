@@ -29,20 +29,20 @@ Marca: **EXPOINCO** (nombre largo en documentos) · dorado `#F5B301` · oscuro `
 
 Precedencia ante contradicción: 07 → 05 → 02 → resto, con docs/11 §5 a §11 prevalentes sobre las anteriores. Ante contradicción entre el código y los documentos, mandan los documentos. Estos documentos reemplazan a `Requerimientos.md` y a los borradores anteriores.
 
-## Panel de administración (W1)
+## Sitio público y panel de administración
 
-App Astro independiente en `frontend/panel/` (T16). Desarrollo y compilación, en una máquina con red:
+Ambos viven en una **única app Astro** en `frontend/` (un solo `npm install`, un solo puerto y recursos compartidos):
 
 ```bash
-cd frontend/panel
+cd frontend
 npm install
-npm run dev      # http://localhost:4322
-npm run build    # estáticos en dist/, desplegables en panel.dominio
+npm run dev      # http://localhost:4321 (sitio en /, panel en /panel)
+npm run build    # estáticos en frontend/dist/
 ```
 
-La URL de la API se toma de `PUBLIC_API_URL` (por defecto `http://localhost:8000`; en producción, `https://api.dominio`). El acceso es solo para el Admin (rol `ejecutivo` recibe 403, T6).
+La URL de la API se toma de `PUBLIC_API_URL` (por defecto `http://localhost:8000`; en producción, `https://api.dominio`). El acceso a `/panel` es solo para el Admin (rol `ejecutivo` recibe 403, T6).
 
-Pantallas implementadas: acceso, plano e inventario, paquetes, ejecutivos, cuentas y QR, configuración (W1); empresas, reservas y ventas, pagos y conciliación, plantillas y envíos (W2); inicio con indicadores, chat y FAQ, reportes con respaldos, auditoría, promociones y comunicados, y agentes IA con bandeja, ajustes, proveedores y gobierno (W3).
+Pantallas del panel implementadas (`frontend/src/pages/panel/`): acceso, plano e inventario, paquetes, ejecutivos, cuentas y QR, configuración (W1); empresas, reservas y ventas, pagos y conciliación, plantillas y envíos (W2); inicio con indicadores, chat y FAQ, reportes con respaldos, auditoría, promociones y comunicados, y agentes IA con bandeja, ajustes, proveedores y gobierno (W3).
 
-Sitio público (W4): la web existente en `frontend/` quedó conectada a `/v1/public` — plano en vivo con reserva por stand y por paquete, retención de 10 minutos, constancia con enlace temporal, botón de WhatsApp con asignación equitativa, chat de FAQ y contenidos del evento y promociones leídos de la API. `npm install && npm run build` en `frontend/` compila el sitio.
+Sitio público (`frontend/src/pages/index.astro`, W4): conectado a `/v1/public` — plano en vivo con reserva por stand y por paquete, retención de 10 minutos, constancia con enlace temporal, botón de WhatsApp con asignación equitativa, chat de FAQ, banner de promociones y contenidos del evento leídos de la API.
 
