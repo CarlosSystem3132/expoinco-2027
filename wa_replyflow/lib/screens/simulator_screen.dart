@@ -4,6 +4,7 @@ import '../models/bot_models.dart';
 import '../services/database_service.dart';
 import '../services/local_matcher.dart';
 import '../services/native_bridge.dart';
+import '../services/rule_engine_dart.dart';
 
 class _SimBubble {
   final bool isUser;
@@ -34,15 +35,16 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   String _packageName = 'com.whatsapp';
   bool _isGroup = false;
   bool _persistState = true;
+  bool _simularArchivo = false;
   bool _sending = false;
   String? _currentState;
 
   final List<_SimBubble> _bubbles = [
     const _SimBubble(
       isUser: false,
-      text: 'Prueba tus reglas y menús con estado aquí usando el motor nativo Kotlin real.\n'
-          'Ejemplo: escribe "hola", luego "1", o prueba un error como "preiso", o "pedido #4521".',
-      meta: 'Simulador local',
+      text: 'Prueba el ChatBot EXPOINCO completo (A3) con el motor nativo Kotlin real.\n'
+          'Ejemplos: "hola", "OP-000123", "1", "cuánto cuesta un stand", "quiero reservar", "descuento".',
+      meta: 'Simulador local · guardas → flujo EXPOINCO → reglas',
     ),
   ];
 
@@ -57,26 +59,62 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   String get _chatKey =>
       '$_packageName|${LocalTextMatcher.normalize(_chatCtrl.text.trim())}|$_isGroup';
 
-  Future<void> _send() async {
-    final text = _msgCtrl.text.trim();
-    if (text.isEmpty || _sending) return;
-    _msgCtrl.clear();
+  /// En Android usa el motor nativo Kotlin; en escritorio Windows usa el motor de
+  /// reglas en Dart sobre la misma base (A5, RF-24: allí se configura y supervisa).
+  Future<SimulationResult> _simular({required String texto, required bool esArchivo}) async {
+    final chatName = _chatCtrl.text.trim().isEmpty ? 'Cliente Demo' : _chatCtrl.text.trim();
+    if (NativeBridge.instance.esAndroid) {
+      try {
+        return await NativeBridge.instance.simulateMessage(
+          packageName: _packageName,
+          chatName: chatName,
+          senderName: chatName,
+          text: texto,
+          isGroup: _isGroup,
+          persistState: _persistState,
+          bypassTiming: true,
+          esArchivo: esArchivo,
+        );
+      } catch (_) {
+        // Si el puente nativo falla, se usa el motor Dart como respaldo.
+      }
+    }
+    if (esArchivo) {
+      return const SimulationResult(
+        shouldReply: false,
+        status: 'simulated',
+        reason: 'Los archivos solo los atiende el flujo EXPOINCO del teléfono Android (RF-55). '
+            'En escritorio se simulan las reglas locales.',
+        origen: 'ninguno',
+      );
+    }
+    return MotorReglasDart().evaluar(
+      packageName: _packageName,
+      chatName: chatName,
+      senderName: chatName,
+      text: texto,
+      isGroup: _isGroup,
+      persistState: _persistState,
+      bypassTiming: true,
+    );
+  }
+
+  Future<void> _send({String? textoForzado, bool? esArchivo}) async {
+    final text = textoForzado ?? _msgCtrl.text.trim();
+    final archivo = esArchivo ?? _simularArchivo;
+    if ((text.isEmpty && !archivo) || _sending) return;
+    if (textoForzado == null) _msgCtrl.clear();
 
     setState(() {
       _sending = true;
-      _bubbles.add(_SimBubble(isUser: true, text: text));
+      _bubbles.add(_SimBubble(isUser: true, text: archivo ? '📷 Foto (simulada)' : text));
     });
     _scrollToEnd();
 
     try {
-      final result = await NativeBridge.instance.simulateMessage(
-        packageName: _packageName,
-        chatName: _chatCtrl.text.trim().isEmpty ? 'Cliente Demo' : _chatCtrl.text.trim(),
-        senderName: _chatCtrl.text.trim().isEmpty ? 'Cliente Demo' : _chatCtrl.text.trim(),
-        text: text,
-        isGroup: _isGroup,
-        persistState: _persistState,
-        bypassTiming: true,
+      final result = await _simular(
+        texto: archivo ? '📷 Foto' : text,
+        esArchivo: archivo,
       );
 
       if (!mounted) return;
@@ -86,9 +124,16 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
           final scoreText = result.matchScore != null
               ? ' • ${(result.matchScore! * 100).round()}%'
               : '';
+          final origenTexto = switch (result.origen) {
+            'flujo' => 'ChatBot EXPOINCO',
+            'regla' => result.ruleName ?? 'Regla',
+            _ => result.ruleName ?? 'Regla',
+          };
+          final intencionTexto = result.intencion != null ? ' · ${result.intencion}' : '';
           final meta =
-              '${result.ruleName ?? "Regla"} (${matchTypeLabel(result.matchType ?? "")}$scoreText) • delay ${result.delayMs}ms'
-              '${result.pauseChatSec > 0 ? " • pausa ${result.pauseChatSec ~/ 60}m" : ""}';
+              '$origenTexto (${matchTypeLabel(result.matchType ?? "")}$scoreText)$intencionTexto • delay ${result.delayMs}ms'
+              '${result.pauseChatSec > 0 ? " • pausa ${result.pauseChatSec ~/ 60}m" : ""}'
+              '${result.notifyHuman ? " • aviso al ejecutivo" : ""}';
           for (var i = 0; i < result.bubbles.length; i++) {
             _bubbles.add(_SimBubble(
               isUser: false,
@@ -187,7 +232,10 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                 ],
               ),
               const SizedBox(height: 6),
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilterChip(
                     visualDensity: VisualDensity.compact,
@@ -195,14 +243,19 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                     selected: _isGroup,
                     onSelected: (v) => setState(() => _isGroup = v),
                   ),
-                  const SizedBox(width: 6),
                   FilterChip(
                     visualDensity: VisualDensity.compact,
                     label: const Text('Guardar estado'),
                     selected: _persistState,
                     onSelected: (v) => setState(() => _persistState = v),
                   ),
-                  const Spacer(),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.attach_file_rounded, size: 14),
+                    label: const Text('Archivo'),
+                    selected: _simularArchivo,
+                    onSelected: (v) => setState(() => _simularArchivo = v),
+                  ),
                   if (_currentState != null)
                     Chip(
                       visualDensity: VisualDensity.compact,
@@ -269,7 +322,24 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             scrollDirection: Axis.horizontal,
             children: [
-              for (final sample in ['hola', '1', 'preiso', 'orario', 'pedido #4521', '4', 'menu'])
+              ActionChip(
+                visualDensity: VisualDensity.compact,
+                avatar: const Icon(Icons.photo_rounded, size: 14),
+                label: const Text('Enviar foto', style: TextStyle(fontSize: 12)),
+                onPressed: () => _send(textoForzado: '📷 Foto', esArchivo: true),
+              ),
+              const SizedBox(width: 6),
+              for (final sample in [
+                'hola',
+                'OP-000123',
+                '1',
+                '2 cuotas',
+                'cuánto cuesta un stand',
+                'hay stands disponibles',
+                'quiero reservar un stand',
+                'descuento',
+                'menu',
+              ])
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ActionChip(

@@ -1,7 +1,7 @@
 """Esquemas de retenciones y operaciones (RF-14, RF-42, RF-51)."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,7 +48,14 @@ class PeticionIniciarNegociacion(BaseModel):
     stands: list[LineaStand] = Field(min_length=1)
     origen: Origen = Origen.LOCAL
     ejecutivo_id: uuid.UUID | None = None
+    #: Contacto y cargo de la negociación, opcionales (docs/03 §4).
+    contacto_nombre: str | None = Field(default=None, max_length=160)
+    contacto_cargo: str | None = Field(default=None, max_length=120)
     forma_pago: str | None = Field(default=None, pattern="^(contado|2_cuotas)$")
+    #: Solo con 2 cuotas: monto pactado de la primera cuota (nunca menor al 50 % del
+    #: total) y fecha comprometida de la segunda cuota o saldo (petición del propietario).
+    monto_primera_cuota: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    fecha_compromiso_saldo: date | None = None
     #: Descuento del ejecutivo, solo porcentajes permitidos por el Admin (docs/07).
     descuento_pct: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
     #: Solo el Admin edita el total, con motivo (docs/03 §4, docs/07).
@@ -99,6 +106,8 @@ class RespuestaOperacion(BaseModel):
     precio_congelado_en: datetime | None = None
     extensiones: int
     forma_pago: str | None = None
+    monto_primera_cuota: Decimal | None = None
+    fecha_compromiso_saldo: date | None = None
     subtotal: Decimal
     descuento_pct: Decimal
     total: Decimal

@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { apiPublica, ErrorPublico, type RespuestaContacto } from '../lib/api';
 import '../styles/w4.css';
+import TurnstileWidget from './TurnstileWidget';
 
 export default function WhatsappFlotante() {
   const [abierto, setAbierto] = useState(false);
@@ -17,6 +18,7 @@ export default function WhatsappFlotante() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [respuesta, setRespuesta] = useState<RespuestaContacto | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
 
   const valido = empresa.trim() && whatsapp.trim().length >= 6;
 
@@ -33,6 +35,7 @@ export default function WhatsappFlotante() {
         whatsapp: whatsapp.trim(),
         consulta: consulta.trim() || null,
         origen: 'whatsapp_web',
+        turnstile_token: turnstileToken || null,
       });
       setRespuesta(resultado);
       // La empresa abre WhatsApp en el navegador y queda redirigida a su ejecutivo.
@@ -109,6 +112,7 @@ export default function WhatsappFlotante() {
                 <label htmlFor="wa-consulta">Consulta</label>
                 <textarea id="wa-consulta" rows={2} value={consulta} onChange={(e) => setConsulta(e.target.value)} maxLength={1000} />
               </div>
+              <TurnstileWidget onToken={setTurnstileToken} />
               <div className="w4-modal-acciones">
                 <button type="button" className="btn-filter-stand" onClick={() => setAbierto(false)}>
                   Cancelar

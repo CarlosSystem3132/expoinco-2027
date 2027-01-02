@@ -16,7 +16,9 @@ class ReplyFlowDatabase(context: Context) :
 
     companion object {
         const val DB_NAME = "replyflow.db"
-        const val DB_VERSION = 1
+        // v5 (sin conexión, docs/04): copias locales de stands, plantillas y documentos.
+        // Debe coincidir con `DatabaseService.dbVersion` en Dart.
+        const val DB_VERSION = 5
 
         @Volatile
         private var instance: ReplyFlowDatabase? = null
@@ -25,6 +27,8 @@ class ReplyFlowDatabase(context: Context) :
             instance ?: synchronized(this) {
                 instance ?: ReplyFlowDatabase(context.applicationContext).also { instance = it }
             }
+
+        const val REGLA_RESPUESTA_FIJA = "ChatBot EXPOINCO · sin_respuesta"
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -165,6 +169,166 @@ class ReplyFlowDatabase(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_logs_created_at ON reply_logs (created_at DESC);")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_logs_chat_rule ON reply_logs (chat_key, rule_id, status, created_at DESC);")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_sessions_paused ON chat_sessions (paused_until);")
+
+        // ---- Tablas A3 ChatBot (compartidas con Flutter; mismo DDL que database_service.dart)
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS sync_chatbot_contexto (
+                clave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL,
+                actualizado_en TEXT
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS conversaciones_pendientes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                empresa_id TEXT NOT NULL,
+                direccion TEXT NOT NULL,
+                texto TEXT NOT NULL,
+                fecha TEXT NOT NULL,
+                respondido_por TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS chatbot_acciones_pendientes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tipo TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS mis_conocimientos (
+                id TEXT PRIMARY KEY,
+                titulo TEXT NOT NULL,
+                texto TEXT NOT NULL,
+                activo INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL
+            );
+            """.trimIndent(),
+        )
+        // v4 (A4): tablas del agente de IA (mismo DDL que database_service.dart).
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS ia_proveedores (
+                proveedor TEXT PRIMARY KEY,
+                modelo TEXT NOT NULL,
+                prioridad INTEGER NOT NULL DEFAULT 1,
+                activo INTEGER NOT NULL DEFAULT 1
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS acciones_agente_cache (
+                id TEXT PRIMARY KEY,
+                tipo TEXT NOT NULL,
+                codigo_referencia TEXT,
+                estado TEXT NOT NULL,
+                contenido_json TEXT NOT NULL DEFAULT '{}',
+                creado_en TEXT
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS agente_planes (
+                id TEXT PRIMARY KEY,
+                tipo TEXT NOT NULL,
+                titulo TEXT NOT NULL,
+                texto TEXT NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'pendiente',
+                fecha TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL
+            );
+            """.trimIndent(),
+        )
+        // v5 (sin conexión, docs/04): copias locales de stands, plantillas y documentos.
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS sync_stands (
+                id TEXT PRIMARY KEY,
+                codigo TEXT NOT NULL,
+                numero INTEGER,
+                sector TEXT NOT NULL,
+                area_m2 TEXT NOT NULL,
+                precio_base TEXT NOT NULL,
+                estado TEXT NOT NULL,
+                habilitado INTEGER NOT NULL DEFAULT 1,
+                actualizado_en TEXT
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS sync_plantillas (
+                id TEXT PRIMARY KEY,
+                codigo TEXT NOT NULL,
+                nombre TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                version_publicada TEXT,
+                actualizado_en TEXT
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS sync_documentos (
+                id TEXT PRIMARY KEY,
+                empresa_id TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                creado_en TEXT,
+                actualizado_en TEXT
+            );
+            """.trimIndent(),
+        )
+        // Tablas A1 (por si Kotlin abre el archivo primero en un teléfono nuevo).
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS auth_session (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                access_token TEXT NOT NULL,
+                refresh_token TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                correo TEXT NOT NULL,
+                rol TEXT NOT NULL,
+                nombre TEXT,
+                apellido TEXT,
+                whatsapp TEXT NOT NULL,
+                debe_cambiar_password INTEGER NOT NULL DEFAULT 0,
+                last_sync_at TEXT
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS sync_empresas (
+                id TEXT PRIMARY KEY,
+                razon_social TEXT NOT NULL,
+                correo TEXT NOT NULL,
+                whatsapp TEXT NOT NULL,
+                estado TEXT NOT NULL,
+                actualizado_en TEXT
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS sync_plano (
+                id TEXT PRIMARY KEY,
+                codigo TEXT NOT NULL,
+                sector TEXT NOT NULL,
+                estado_web TEXT NOT NULL
+            );
+            """.trimIndent(),
+        )
     }
 
     private fun seedIfEmpty(db: SQLiteDatabase) {
@@ -195,6 +359,9 @@ class ReplyFlowDatabase(context: Context) :
                 "handoff_notifications" to "true",
                 "log_ignored" to "true",
                 "log_retention_days" to "30",
+                "chatbot_flow_enabled" to "true",
+                "fixed_fallback_enabled" to "true",
+                "fixed_fallback_text" to FlowSettings.TEXTO_FIJO_POR_DEFECTO,
             )
             defaults.forEach { (k, v) ->
                 db.insertWithOnConflict(
@@ -656,6 +823,194 @@ class ReplyFlowDatabase(context: Context) :
             },
             SQLiteDatabase.CONFLICT_REPLACE,
         )
+    }
+
+    // -------------------- A3 ChatBot: contexto, sesión y colas --------------------
+
+    fun getSettingValue(key: String): String? {
+        readableDatabase.rawQuery(
+            "SELECT value FROM settings WHERE key = ? LIMIT 1",
+            arrayOf(key),
+        ).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+
+    fun getApiBaseUrl(): String? =
+        getSettingValue("api_base_url")?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+
+    fun getAccessToken(): String? {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT access_token FROM auth_session WHERE id = 1 LIMIT 1",
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotEmpty() } else null
+            }
+        } catch (_: Exception) {
+            null // la tabla puede no existir todavía
+        }
+    }
+
+    fun getRefreshToken(): String? {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT refresh_token FROM auth_session WHERE id = 1 LIMIT 1",
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotEmpty() } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveAuthTokens(accessToken: String, refreshToken: String) {
+        runCatching {
+            writableDatabase.update(
+                "auth_session",
+                ContentValues().apply {
+                    put("access_token", accessToken)
+                    put("refresh_token", refreshToken)
+                },
+                "id = 1",
+                null,
+            )
+        }
+    }
+
+    fun getLastSyncIso(): String? {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT last_sync_at FROM auth_session WHERE id = 1 LIMIT 1",
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Contexto del ChatBot guardado por Flutter (JSON crudo de `/v1/chatbot/contexto`). */
+    fun getContextoJson(): Pair<String, String?>? {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT valor, actualizado_en FROM sync_chatbot_contexto WHERE clave = 'contexto' LIMIT 1",
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) c.getString(0) to c.getString(1) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getStandsDisponiblesCount(): Int {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM sync_plano WHERE estado_web = 'disponible'",
+                null,
+            ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    fun buscarEmpresaLocalPorNombreOCelular(chatName: String): EmpresaLocal? {
+        return try {
+            val normChat = TextNormalizer.normalize(chatName)
+            val digitosChat = chatName.filter { it.isDigit() }
+            readableDatabase.rawQuery(
+                "SELECT id, razon_social, whatsapp FROM sync_empresas WHERE estado = 'activa'",
+                null,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    val razon = c.getString(1)
+                    val whatsapp = c.getString(2)
+                    val normRazon = TextNormalizer.normalize(razon)
+                    val mismoNombre = normRazon.isNotEmpty() && (
+                        normChat.contains(normRazon) || normRazon.contains(normChat) && normChat.length >= 4
+                        )
+                    val mismoNumero = digitosChat.length >= 7 &&
+                        TelefonoResolver.mismoTelefono(digitosChat, whatsapp)
+                    if (mismoNombre || mismoNumero) {
+                        return EmpresaLocal(id, razon, whatsapp)
+                    }
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun buscarEmpresaLocalPorRazonSocial(razonSocial: String): EmpresaLocal? {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT id, razon_social, whatsapp FROM sync_empresas WHERE razon_social = ? COLLATE NOCASE LIMIT 1",
+                arrayOf(razonSocial.trim()),
+            ).use { c ->
+                if (c.moveToFirst()) EmpresaLocal(c.getString(0), c.getString(1), c.getString(2)) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Encola un mensaje de una empresa registrada para subirlo a `/v1/conversaciones`. */
+    fun insertarConversacionPendiente(
+        empresaId: String,
+        direccion: String,
+        texto: String,
+        respondidoPor: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        runCatching {
+            val fechaIso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                .format(java.util.Date(nowMs))
+            writableDatabase.insert(
+                "conversaciones_pendientes",
+                null,
+                ContentValues().apply {
+                    put("empresa_id", empresaId)
+                    put("direccion", direccion)
+                    put("texto", texto.take(4000))
+                    put("fecha", fechaIso)
+                    put("respondido_por", respondidoPor)
+                    put("created_at", nowMs)
+                },
+            )
+        }
+    }
+
+    /** Encola una acción del ChatBot que la API no recibió (p. ej. derivación sin conexión). */
+    fun insertarAccionPendiente(tipo: String, payloadJson: String, nowMs: Long = System.currentTimeMillis()) {
+        runCatching {
+            writableDatabase.insert(
+                "chatbot_acciones_pendientes",
+                null,
+                ContentValues().apply {
+                    put("tipo", tipo)
+                    put("payload", payloadJson)
+                    put("created_at", nowMs)
+                },
+            )
+        }
+    }
+
+    /** Última respuesta fija «sin respuesta segura» registrada en un chat (por nombre de regla). */
+    fun getLastFlowFallbackTime(chatKey: String): Long? {
+        readableDatabase.rawQuery(
+            """SELECT created_at FROM reply_logs
+               WHERE chat_key = ? AND rule_name = ? AND status IN (?, ?)
+               ORDER BY created_at DESC LIMIT 1""",
+            arrayOf(chatKey, REGLA_RESPUESTA_FIJA, LogStatus.REPLIED_FLOW, LogStatus.REPLIED),
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else null
+        }
     }
 
     private fun cursorToRule(c: Cursor): Rule = Rule(

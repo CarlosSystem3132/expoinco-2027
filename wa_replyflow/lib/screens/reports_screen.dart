@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/sales_models.dart';
 import '../services/api_client.dart';
+import '../services/database_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/aviso_sin_conexion.dart';
 
 /// Reportes propios del ejecutivo (RF-23): ocupación general, oportunidades
 /// por etapa, ventas, metas y exportación CSV.
@@ -32,17 +34,66 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _error = null;
     });
     try {
-      final data = await SyncService.instance.runWithAuth(
+      final data = await SyncService.instance.leerConRespaldoLocal(
         (api, token) => api.misReportes(token),
       );
       if (mounted) setState(() => _data = data);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.mensaje);
+      // Sin conexión: el reporte se calcula con la copia local (docs/04, RNF-06).
+      final local = await _reporteLocal();
+      if (!mounted) return;
+      setState(() {
+        if (local != null) {
+          _data = local;
+          _error = null;
+        } else {
+          _error = e.mensaje;
+        }
+      });
     } catch (_) {
-      if (mounted) setState(() => _error = 'No se pudieron cargar tus reportes.');
+      final local = await _reporteLocal();
+      if (!mounted) return;
+      setState(() {
+        if (local != null) {
+          _data = local;
+          _error = null;
+        } else {
+          _error = 'No se pudieron cargar tus reportes.';
+        }
+      });
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// Calcula el reporte con lo último sincronizado en SQLite.
+  Future<MisReportes?> _reporteLocal() async {
+    final stands = await DatabaseService.instance.getStandsDetalle();
+    final plano = await DatabaseService.instance.getPlanoSync();
+    final operaciones = await DatabaseService.instance.getOperaciones();
+    final total = stands.isNotEmpty ? stands.length : plano.length;
+    if (total == 0 && operaciones.isEmpty) return null;
+    final disponibles = stands.isNotEmpty
+        ? stands.where((s) => s.estado == 'disponible' && s.habilitado).length
+        : plano.where((s) => s.estadoWeb == 'disponible').length;
+    final porEtapa = <String, int>{};
+    var ventas = 0;
+    var monto = 0.0;
+    for (final op in operaciones) {
+      porEtapa[op.fase] = (porEtapa[op.fase] ?? 0) + 1;
+      if (op.fase == 'vendido') {
+        ventas++;
+        monto += double.tryParse(op.total) ?? 0;
+      }
+    }
+    return MisReportes(
+      ocupacionPct: total == 0 ? 0 : double.parse((((total - disponibles) / total) * 100).toStringAsFixed(1)),
+      disponibles: disponibles,
+      totalStands: total,
+      oportunidadesPorEtapa: porEtapa,
+      ventasNumero: ventas,
+      ventasMontoTotal: monto.toStringAsFixed(2),
+    );
   }
 
   Future<void> _exportarCsv() async {
@@ -93,6 +144,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
+                    const AvisoSinConexion(detalle: 'tus reportes'),
                     if (_data != null) ...[
                       Wrap(
                         spacing: 10,

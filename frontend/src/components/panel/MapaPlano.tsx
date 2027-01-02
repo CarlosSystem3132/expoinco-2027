@@ -109,7 +109,7 @@ export default function MapaPlano(props: Props) {
       show: true,
       x: e.clientX - rect.left,
       y: e.clientY - rect.top,
-      text: `STAND ${stand.codigo} · ${estado} · $us ${stand.precio.toLocaleString('es-BO')}`,
+      text: `STAND ${stand.codigo} · ${estado} · USD ${stand.precio.toLocaleString('es-BO')}`,
     });
   }
 

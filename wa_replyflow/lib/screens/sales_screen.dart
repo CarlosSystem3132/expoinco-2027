@@ -1,8 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/liberar_controladores.dart';
+
 import '../models/sales_models.dart';
 import '../services/api_client.dart';
+import '../services/database_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/aviso_sin_conexion.dart';
+import 'operacion_detalle_screen.dart';
 
 /// Gestión de bloqueos, negociaciones, reservas, ventas y pagos del ejecutivo
 /// (RF-20, RF-35, RF-36). Toda escritura va directo a la API: sin internet no registra ventas.
@@ -18,7 +23,6 @@ class _SalesScreenState extends State<SalesScreen> {
   String? _error;
   String _faseFilter = 'todas';
   List<OperacionDetalle> _operaciones = const [];
-  List<StandDetalle> _stands = const [];
 
   @override
   void initState() {
@@ -32,7 +36,7 @@ class _SalesScreenState extends State<SalesScreen> {
       _error = null;
     });
     try {
-      final results = await SyncService.instance.runWithAuth(
+      final results = await SyncService.instance.leerConRespaldoLocal(
         (api, token) => Future.wait([
           api.listarOperaciones(token),
           api.listarStands(token),
@@ -41,282 +45,63 @@ class _SalesScreenState extends State<SalesScreen> {
       if (!mounted) return;
       setState(() {
         _operaciones = results[0] as List<OperacionDetalle>;
-        _stands = results[1] as List<StandDetalle>;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.mensaje);
+      // Sin conexión: se muestra la copia local de las operaciones, en solo lectura
+      // (docs/04 «Sin conexión se consulta lo guardado», RNF-06).
+      await _cargarDeCopiaLocal();
+      if (!mounted) return;
+      if (_operaciones.isEmpty) setState(() => _error = e.mensaje);
     } catch (_) {
-      if (mounted) setState(() => _error = 'No se pudieron cargar las operaciones.');
+      await _cargarDeCopiaLocal();
+      if (!mounted) return;
+      if (_operaciones.isEmpty) {
+        setState(() => _error = 'No se pudieron cargar las operaciones.');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _registrarPago(OperacionDetalle op) async {
-    final montoCtrl = TextEditingController();
-    final txCtrl = TextEditingController();
-    String moneda = 'USD';
-    String formaPago = op.formaPago ?? '2_cuotas';
-    final key = SyncService.newIdempotencyKey('pago-${op.id}');
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Registrar pago · ${op.codigo}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Total operación: ${op.total} USD'),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: montoCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Monto *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: moneda,
-                  decoration: const InputDecoration(
-                    labelText: 'Moneda',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'USD', child: Text('USD')),
-                    DropdownMenuItem(value: 'Bs', child: Text('Bs.')),
-                  ],
-                  onChanged: (v) => setLocal(() => moneda = v ?? 'USD'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: formaPago,
-                  decoration: const InputDecoration(
-                    labelText: 'Forma de pago',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'contado', child: Text('Contado')),
-                    DropdownMenuItem(value: '2_cuotas', child: Text('2 cuotas (≥ 50 % cuota 1)')),
-                  ],
-                  onChanged: (v) => setLocal(() => formaPago = v ?? '2_cuotas'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: txCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'N.º transacción o recibo *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Registrar')),
-          ],
-        ),
-      ),
-    );
-
-    if (ok == true) {
-      if (montoCtrl.text.trim().isEmpty || txCtrl.text.trim().isEmpty) {
-        _snack('Indica monto y número de transacción.');
-      } else {
-        await _runAction(() => SyncService.instance.runWithAuth(
-              (api, token) => api.registrarPago(
-                accessToken: token,
-                operacionId: op.id,
-                monto: montoCtrl.text,
-                moneda: moneda,
-                numeroTransaccion: txCtrl.text,
-                formaPago: formaPago,
-                idempotencyKey: key,
-              ),
-            ));
-      }
-    }
-    montoCtrl.dispose();
-    txCtrl.dispose();
-  }
-
-  Future<void> _verPagos(OperacionDetalle op) async {
-    try {
-      final results = await SyncService.instance.runWithAuth(
-        (api, token) => Future.wait([
-          api.saldoOperacion(accessToken: token, operacionId: op.id),
-          api.listarPagos(accessToken: token, operacionId: op.id),
-        ]),
-      );
-      if (!mounted) return;
-      final saldo = results[0] as SaldoOperacion;
-      final pagos = results[1] as List<PagoDetalle>;
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (ctx) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Pagos y saldo · ${op.codigo}',
-                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Text('Total: ${saldo.total} USD · Pagado: ${saldo.pagado} USD · Saldo: ${saldo.saldo} USD'),
-              const Divider(height: 20),
-              if (pagos.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Sin pagos registrados.', textAlign: TextAlign.center),
-                )
-              else
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final p in pagos)
-                        ListTile(
-                          dense: true,
-                          title: Text('Pago #${p.numero} · ${p.montoUsd} USD (${p.monedaRecibida} ${p.montoRecibido})'),
-                          subtitle: Text('Tx: ${p.numeroTransaccion} · ${p.anulado ? "Anulado" : p.conciliacion}'),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
-    } on ApiException catch (e) {
-      _snack(e.mensaje);
-    }
-  }
-
-  Future<void> _extender(OperacionDetalle op) async {
-    await _runAction(() => SyncService.instance.runWithAuth(
-          (api, token) => api.extenderOperacion(
-            accessToken: token,
-            operacionId: op.id,
-          ),
-        ));
-  }
-
-  Future<void> _cancelar(OperacionDetalle op) async {
-    final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Cancelar ${op.codigo}'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 2,
-          decoration: const InputDecoration(
-            labelText: 'Motivo obligatorio *',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Volver')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancelar operación')),
-        ],
-      ),
-    );
-    if (ok == true && ctrl.text.trim().isNotEmpty) {
-      await _runAction(() => SyncService.instance.runWithAuth(
-            (api, token) => api.cancelarOperacion(
-              accessToken: token,
-              operacionId: op.id,
-              motivo: ctrl.text,
-            ),
-          ));
-    }
-    ctrl.dispose();
-  }
-
-  Future<void> _cambiarStand(OperacionDetalle op) async {
-    final actuales = op.standsActivos;
-    final disponibles = _stands.where((s) => s.isDisponible).toList();
-    if (actuales.isEmpty || disponibles.isEmpty) {
-      _snack('No hay stands disponibles para cambiar.');
-      return;
-    }
-    String standActualId = actuales.first.standId;
-    String standNuevoId = disponibles.first.id;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Cambiar stand · ${op.codigo}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: standActualId,
-                decoration: const InputDecoration(labelText: 'Stand actual', border: OutlineInputBorder()),
-                items: [
-                  for (final s in actuales)
-                    DropdownMenuItem(value: s.standId, child: Text(s.codigo ?? s.standId)),
-                ],
-                onChanged: (v) => setLocal(() => standActualId = v ?? standActualId),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: standNuevoId,
-                decoration: const InputDecoration(labelText: 'Nuevo stand disponible', border: OutlineInputBorder()),
-                items: [
-                  for (final s in disponibles)
-                    DropdownMenuItem(value: s.id, child: Text('${s.codigo} (Sector ${s.sector})')),
-                ],
-                onChanged: (v) => setLocal(() => standNuevoId = v ?? standNuevoId),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cambiar')),
-          ],
-        ),
-      ),
-    );
-    if (ok == true) {
-      await _runAction(() => SyncService.instance.runWithAuth(
-            (api, token) => api.cambiarStand(
-              accessToken: token,
-              operacionId: op.id,
-              standActualId: standActualId,
-              standNuevoId: standNuevoId,
-            ),
-          ));
-    }
-  }
-
-  Future<void> _runAction(Future<Object?> Function() action) async {
-    try {
-      await action();
-      if (!mounted) return;
-      _snack('Operación actualizada.');
-      await _load();
-      await SyncService.instance.syncNow();
-    } on ApiException catch (e) {
-      _snack(e.mensaje);
-    } catch (_) {
-      _snack('No se pudo completar la acción.');
-    }
-  }
-
-  void _snack(String msg) {
+  /// Arma la lista desde lo último sincronizado en SQLite.
+  Future<void> _cargarDeCopiaLocal() async {
+    final locales = await DatabaseService.instance.getOperaciones();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    setState(() {
+      _operaciones = locales
+          .map((o) => OperacionDetalle(
+                id: o.id,
+                codigo: o.codigo,
+                empresaId: o.empresaId,
+                fase: o.fase,
+                subtotal: o.total,
+                descuentoPct: '0.00',
+                total: o.total,
+                extensiones: 0,
+                venceEn: o.venceEn,
+                stands: [
+                  for (final codigo in o.stands)
+                    OperacionLinea(
+                      standId: codigo,
+                      codigo: codigo,
+                      precioAplicado: '0.00',
+                      activo: true,
+                    ),
+                ],
+              ))
+          .toList();
+      _error = null;
+    });
   }
 
-  @override
+  /// RNF-06: sin internet no se registra ningún cambio ni pago.
+
+
+
+
+
+
+    @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final filtered = _faseFilter == 'todas'
@@ -349,6 +134,7 @@ class _SalesScreenState extends State<SalesScreen> {
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
+                    const AvisoSinConexion(detalle: 'tus operaciones'),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
@@ -381,6 +167,17 @@ class _SalesScreenState extends State<SalesScreen> {
                       for (final op in filtered)
                         Card(
                           margin: const EdgeInsets.only(bottom: 12),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                          onTap: () async {
+                            final cambio = await OperacionDetalleScreen.abrir(context, op);
+
+                            if (!mounted) return;
+
+                            if (cambio == true) {
+                              await _load();
+                            }
+                          },
                           child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Column(
@@ -409,40 +206,26 @@ class _SalesScreenState extends State<SalesScreen> {
                                   style: TextStyle(color: cs.onSurfaceVariant),
                                 ),
                                 const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    if (op.fase == 'en_negociacion' || op.fase == 'reservado')
-                                      FilledButton.tonalIcon(
-                                        onPressed: () => _registrarPago(op),
-                                        icon: const Icon(Icons.payments_outlined, size: 16),
-                                        label: const Text('Registrar pago'),
-                                      ),
-                                    OutlinedButton.icon(
-                                      onPressed: () => _verPagos(op),
-                                      icon: const Icon(Icons.receipt_long_outlined, size: 16),
-                                      label: const Text('Pagos'),
-                                    ),
-                                    if (op.fase == 'en_negociacion')
-                                      OutlinedButton(
-                                        onPressed: () => _extender(op),
-                                        child: const Text('Extender 3d'),
-                                      ),
-                                    if (op.fase == 'bloqueado' || op.fase == 'en_negociacion')
-                                      OutlinedButton(
-                                        onPressed: () => _cambiarStand(op),
-                                        child: const Text('Cambiar stand'),
-                                      ),
-                                    if (op.fase == 'bloqueado' || op.fase == 'en_negociacion')
-                                      TextButton(
-                                        onPressed: () => _cancelar(op),
-                                        child: Text('Cancelar', style: TextStyle(color: cs.error)),
-                                      ),
-                                  ],
+                                const SizedBox(height: 10),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () async {
+                                      final cambio = await OperacionDetalleScreen.abrir(context, op);
+
+                                      if (!mounted) return;
+
+                                      if (cambio == true) {
+                                        await _load();
+                                      }
+                                    },
+                                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                                    label: const Text('Abrir ficha y acciones'),
+                                  ),
                                 ),
                               ],
                             ),
+                          ),
                           ),
                         ),
                   ],
@@ -452,8 +235,10 @@ class _SalesScreenState extends State<SalesScreen> {
 }
 
 /// Formulario modal reutilizable para iniciar una negociación/venta directa desde
-/// Plano o ficha de Empresa (RF-20, docs/03 §4).
-Future<bool?> showIniciarNegociacionSheet(
+/// Plano (RF-20, docs/03 §4). Al confirmar devuelve la operación creada para abrir
+/// su ficha completa: registrar pago con comprobante, generar el contrato,
+/// compartirlo, extender o cancelar (petición del propietario).
+Future<OperacionDetalle?> showIniciarNegociacionSheet(
   BuildContext context, {
   required List<StandDetalle> selectedStands,
   required List<PaqueteDetalle> paquetes,
@@ -464,18 +249,40 @@ Future<bool?> showIniciarNegociacionSheet(
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Primero registra o sincroniza una empresa en tu cartera.')),
     );
-    return false;
+    return null;
   }
 
   String empresaId = preselectedEmpresaId ?? empresas.first.id;
   String? paqueteId;
   String formaPago = '2_cuotas';
   final descuentoCtrl = TextEditingController();
+  final contactoCtrl = TextEditingController();
+  final cargoCtrl = TextEditingController();
+  final primeraCuotaCtrl = TextEditingController();
+  DateTime? fechaSaldo;
   bool submitting = false;
   String? error;
   final idemKey = SyncService.newIdempotencyKey('neg');
 
-  final result = await showModalBottomSheet<bool>(
+  // Descuento máximo que el Admin permite a los ejecutivos (docs/07): se consulta
+  // antes de abrir el formulario para mostrarlo desde el primer momento.
+  String? descuentoMax;
+  try {
+    descuentoMax = await SyncService.instance.runWithAuth(
+      (api, token) => api.descuentoPermitido(accessToken: token),
+    );
+  } catch (_) {
+    // sin conexión o sin permiso: se muestra el texto genérico
+  }
+  if (!context.mounted) return null;
+  // Estimación para guiar el monto mínimo de la primera cuota (50 %).
+  double estimado = 0;
+  for (final st in selectedStands) {
+    estimado += double.tryParse(st.precioBase) ?? 0;
+  }
+  final minimoPrimera = (estimado / 2).toStringAsFixed(2);
+
+  final result = await showModalBottomSheet<OperacionDetalle>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -504,7 +311,10 @@ Future<bool?> showIniciarNegociacionSheet(
                 decoration: const InputDecoration(labelText: 'Empresa *', border: OutlineInputBorder()),
                 items: [
                   for (final e in empresas)
-                    DropdownMenuItem(value: e.id, child: Text(e.razonSocial)),
+                    DropdownMenuItem(
+                      value: e.id,
+                      child: Text(e.razonSocial, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) => setLocal(() => empresaId = v ?? empresaId),
               ),
@@ -532,14 +342,86 @@ Future<bool?> showIniciarNegociacionSheet(
                 ],
                 onChanged: (v) => setLocal(() => formaPago = v ?? '2_cuotas'),
               ),
+              if (formaPago == '2_cuotas') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: primeraCuotaCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'Monto de la primera cuota (USD) *',
+                    helperText: 'Mínimo $minimoPrimera USD (50 % de $estimado USD estimados)',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () async {
+                    final ahora = DateTime.now();
+                    final elegida = await showDatePicker(
+                      context: ctx,
+                      initialDate: fechaSaldo ?? ahora.add(const Duration(days: 7)),
+                      firstDate: ahora,
+                      lastDate: ahora.add(const Duration(days: 365)),
+                      helpText: 'Fecha comprometida de la segunda cuota',
+                    );
+                    if (elegida != null) setLocal(() => fechaSaldo = elegida);
+                  },
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Fecha de la segunda cuota o saldo *',
+                      helperText: 'No puede pasar de la fecha tope del saldo (15 días antes de la feria)',
+                      border: OutlineInputBorder(),
+                      suffixIcon: Icon(Icons.calendar_month_outlined),
+                    ),
+                    child: Text(
+                      fechaSaldo == null
+                          ? 'Elegir fecha'
+                          : '${fechaSaldo!.day.toString().padLeft(2, '0')}/${fechaSaldo!.month.toString().padLeft(2, '0')}/${fechaSaldo!.year}',
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: contactoCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Contacto (opcional)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: cargoCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Cargo (opcional)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: descuentoCtrl,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Descuento % permitido (opcional)',
-                  border: OutlineInputBorder(),
+                  helperText: descuentoMax == null
+                      ? 'Dentro del máximo fijado por el Admin; fuera de él requiere ampliación.'
+                      : 'Máximo permitido por el Admin: $descuentoMax %',
+                  border: const OutlineInputBorder(),
                 ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Al confirmar se abre la ficha de la negociación, donde podrás registrar el pago '
+                'con su comprobante, generar y compartir el contrato, extender o cancelar.',
+                style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
               ),
               if (error != null) ...[
                 const SizedBox(height: 10),
@@ -550,12 +432,29 @@ Future<bool?> showIniciarNegociacionSheet(
                 onPressed: submitting
                     ? null
                     : () async {
+                        if (formaPago == '2_cuotas') {
+                          final cuota = double.tryParse(primeraCuotaCtrl.text.trim());
+                          if (cuota == null || cuota <= 0) {
+                            setLocal(() => error = 'Ingresa el monto de la primera cuota.');
+                            return;
+                          }
+                          if (estimado > 0 && cuota < estimado / 2) {
+                            setLocal(() => error =
+                                'La primera cuota no puede ser menor al 50 % ($minimoPrimera USD).');
+                            return;
+                          }
+                          if (fechaSaldo == null) {
+                            setLocal(() => error =
+                                'Elige la fecha comprometida de la segunda cuota o saldo.');
+                            return;
+                          }
+                        }
                         setLocal(() {
                           submitting = true;
                           error = null;
                         });
                         try {
-                          await SyncService.instance.runWithAuth(
+                          final creada = await SyncService.instance.runWithAuth(
                             (api, token) => api.iniciarNegociacion(
                               accessToken: token,
                               empresaId: empresaId,
@@ -564,10 +463,16 @@ Future<bool?> showIniciarNegociacionSheet(
                                   .toList(),
                               formaPago: formaPago,
                               descuentoPct: descuentoCtrl.text,
+                              contactoNombre: contactoCtrl.text,
+                              contactoCargo: cargoCtrl.text,
+                              montoPrimeraCuota: formaPago == '2_cuotas' ? primeraCuotaCtrl.text : null,
+                              fechaCompromisoSaldo: formaPago == '2_cuotas' && fechaSaldo != null
+                                  ? '${fechaSaldo!.year}-${fechaSaldo!.month.toString().padLeft(2, '0')}-${fechaSaldo!.day.toString().padLeft(2, '0')}'
+                                  : null,
                               idempotencyKey: idemKey,
                             ),
                           );
-                          if (ctx.mounted) Navigator.pop(ctx, true);
+                          if (ctx.mounted) Navigator.pop(ctx, creada);
                         } on ApiException catch (e) {
                           setLocal(() {
                             error = e.mensaje;
@@ -589,6 +494,8 @@ Future<bool?> showIniciarNegociacionSheet(
       ),
     ),
   );
-  descuentoCtrl.dispose();
+  Future<void>.delayed(const Duration(milliseconds: 600), () {
+    liberarControladores([descuentoCtrl, contactoCtrl, cargoCtrl, primeraCuotaCtrl]);
+  });
   return result;
 }

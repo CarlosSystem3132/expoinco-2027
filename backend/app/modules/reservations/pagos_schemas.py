@@ -60,6 +60,9 @@ class RespuestaSaldo(BaseModel):
     fecha_limite_saldo: str | None = None
     saldo_vencido: bool
     pagos_validos: int
+    #: Fecha comprometida de la segunda cuota pactada en la negociación, si existe.
+    fecha_compromiso_saldo: str | None = None
+    compromiso_vencido: bool = False
 
 
 class PeticionCambiarStand(BaseModel):

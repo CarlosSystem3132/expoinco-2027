@@ -434,6 +434,53 @@ async def iniciar_negociacion(
             operacion.subtotal, promocion=promocion, descuento_pct=descuento
         )
         operacion.promocion_id = promocion.id if promocion else None
+
+        # Cuotas pactadas (petición del propietario): solo con pago en 2 cuotas.
+        # La primera cuota nunca baja del 50 % del total y la fecha comprometida del
+        # saldo no puede pasar de la fecha tope configurada (15 días antes de la feria).
+        if datos.forma_pago == "2_cuotas":
+            if datos.monto_primera_cuota is not None:
+                minimo = (Decimal(total) * Decimal("50") / Decimal(100)).quantize(Decimal("0.01"))
+                if Decimal(datos.monto_primera_cuota) < minimo:
+                    raise APIError(
+                        "cuota_insuficiente",
+                        "La primera cuota pactada debe ser al menos el 50 % del total.",
+                        422,
+                        {"minimo": str(minimo)},
+                    )
+                if Decimal(datos.monto_primera_cuota) > Decimal(total):
+                    raise APIError(
+                        "cuota_mayor_que_total",
+                        "La primera cuota no puede superar el total de la operación.",
+                        422,
+                        {"total": str(total)},
+                    )
+                operacion.monto_primera_cuota = Decimal(datos.monto_primera_cuota)
+            if datos.fecha_compromiso_saldo is not None:
+                from app.modules.reservations.pagos_service import fecha_limite_saldo
+
+                if datos.fecha_compromiso_saldo < momento.date():
+                    raise APIError(
+                        "fecha_compromiso_pasada",
+                        "La fecha comprometida del saldo no puede ser anterior a hoy.",
+                        422,
+                    )
+                limite_saldo = await fecha_limite_saldo(db, evento=evento)
+                if limite_saldo and datos.fecha_compromiso_saldo > limite_saldo:
+                    raise APIError(
+                        "fecha_compromiso_fuera_de_tope",
+                        "La fecha comprometida no puede superar la fecha tope del saldo.",
+                        422,
+                        {"fecha_limite_saldo": limite_saldo.isoformat()},
+                    )
+                operacion.fecha_compromiso_saldo = datos.fecha_compromiso_saldo
+        elif datos.monto_primera_cuota is not None or datos.fecha_compromiso_saldo is not None:
+            raise APIError(
+                "cuotas_sin_forma_de_pago",
+                "El monto de la primera cuota y la fecha del saldo solo aplican "
+                "al pago en 2 cuotas.",
+                422,
+            )
         operacion.descuento_pct = descuento if origen_descuento == "ejecutivo" else Decimal("0.00")
         operacion.total = total
         if datos.total_ajuste is not None:  # solo Admin, con motivo (docs/07)
@@ -454,6 +501,32 @@ async def iniciar_negociacion(
         raise error_conflicto("stand_reservado", "Stand reservado, seleccione otro.") from None
 
     operacion.vence_en = momento + timedelta(days=ajuste.negociacion_dias)
+
+    # Contacto y cargo de la negociación, opcionales (docs/03 §4): si llegan y la
+    # empresa no tiene aún un contacto principal, se crea con estos datos.
+    contacto_nombre = (getattr(datos, "contacto_nombre", None) or "").strip()
+    if contacto_nombre:
+        from sqlalchemy import select as _select
+
+        from app.models.empresas import Contacto
+
+        principales = (
+            await db.scalars(
+                _select(Contacto).where(
+                    Contacto.empresa_id == datos.empresa_id, Contacto.principal.is_(True)
+                )
+            )
+        ).first()
+        if principales is None:
+            db.add(
+                Contacto(
+                    empresa_id=datos.empresa_id,
+                    nombre=contacto_nombre,
+                    cargo=(getattr(datos, "contacto_cargo", None) or "").strip() or None,
+                    principal=True,
+                )
+            )
+
     auditoria.anotar(
         db,
         actor=usuario,

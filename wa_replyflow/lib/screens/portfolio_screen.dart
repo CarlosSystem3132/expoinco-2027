@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/liberar_controladores.dart';
+
 import '../models/sync_models.dart';
 import '../services/api_client.dart';
 import '../services/sync_service.dart';
@@ -169,12 +171,7 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
       ),
     );
 
-    razonCtrl.dispose();
-    correoCtrl.dispose();
-    whatsappCtrl.dispose();
-    paisCtrl.dispose();
-    contactoCtrl.dispose();
-    nitCtrl.dispose();
+    liberarControladores([razonCtrl, correoCtrl, whatsappCtrl, paisCtrl, contactoCtrl, nitCtrl]);
 
     if (created == true && mounted) {
       await SyncService.instance.syncNow();

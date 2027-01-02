@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/sync_models.dart';
+import 'agente_service.dart';
 import 'api_client.dart';
+import 'chatbot_service.dart';
 import 'database_service.dart';
 
 /// Gestiona la sesión del ejecutivo y la sincronización periódica con `/v1/sync`
@@ -20,6 +22,7 @@ class SyncService extends ChangeNotifier {
 
   bool _initialized = false;
   bool _syncing = false;
+  bool _sinConexion = false;
   AuthSession? _session;
   String? _lastError;
   List<EmpresaSync> _empresas = const [];
@@ -27,6 +30,16 @@ class SyncService extends ChangeNotifier {
 
   bool get initialized => _initialized;
   bool get syncing => _syncing;
+
+  /// True cuando la última llamada a la API falló por falta de internet (RNF-06).
+  /// Las pantallas muestran entonces la copia local y bloquean toda operación.
+  bool get sinConexion => _sinConexion;
+
+  /// Momento de la última sincronización exitosa con la API (ISO), o null.
+  String? get ultimaSync => _session?.lastSyncAt;
+
+  /// Las operaciones que cambian estados exigen conexión (docs/04, RNF-06).
+  bool get puedeOperar => !_sinConexion && isAuthenticated;
   bool get isAuthenticated => _session != null;
   bool get mustChangePassword => _session?.user.debeCambiarPassword ?? false;
   AuthSession? get session => _session;
@@ -53,6 +66,7 @@ class SyncService extends ChangeNotifier {
     try {
       return await action(_api, current.accessToken);
     } on ApiException catch (e) {
+      if (e.esSinConexion) _marcarSinConexion(true);
       if (!e.isUnauthorized) rethrow;
       final refreshed = await _api.refresh(current.refreshToken);
       final updated = current.copyWith(
@@ -179,18 +193,61 @@ class SyncService extends ChangeNotifier {
       _session = await DatabaseService.instance.getSession();
       await _reloadLocalData();
       _lastError = null;
+      _marcarSinConexion(false);
+      // Copias locales para trabajar sin conexión (docs/04): stands, plantillas y
+      // documentos. Mejor esfuerzo: nunca rompen la sincronización general.
+      unawaited(_copiarTodoLoLocal());
+      // A3 ChatBot: contexto oficial y colas (conversaciones y acciones pendientes).
+      // Nunca rompe la sincronización general si falla (p. ej. sin red a medias).
+      unawaited(ChatbotService.instance.alSincronizar());
+      // A4 Agente de IA: bandeja, notificaciones y planes (RF-27, RF-33, RF-60).
+      unawaited(AgenteService.instance.alSincronizar());
     } on ApiException catch (e) {
       _lastError = e.mensaje;
+      if (e.esSinConexion) _marcarSinConexion(true);
       if (e.isUnauthorized) {
         await logout();
         return;
       }
     } catch (_) {
       _lastError = 'No se pudo sincronizar con la API.';
+      _marcarSinConexion(true);
     } finally {
       _syncing = false;
       notifyListeners();
     }
+  }
+
+  void _marcarSinConexion(bool valor) {
+    if (_sinConexion == valor) return;
+    _sinConexion = valor;
+    notifyListeners();
+  }
+
+  /// Intenta una llamada de lectura contra la API; si no hay red, marca el estado
+  /// sin conexión y relanza para que la pantalla use su copia local.
+  Future<T> leerConRespaldoLocal<T>(Future<T> Function(ApiClient api, String token) accion) async {
+    try {
+      final resultado = await runWithAuth(accion);
+      _marcarSinConexion(false);
+      return resultado;
+    } on ApiException catch (e) {
+      if (e.esSinConexion) _marcarSinConexion(true);
+      rethrow;
+    }
+  }
+
+  /// Guarda en SQLite las copias que `docs/04` exige consultar sin conexión.
+  Future<void> _copiarTodoLoLocal() async {
+    if (!isAuthenticated) return;
+    try {
+      final stands = await runWithAuth((api, token) => api.listarStands(token));
+      await DatabaseService.instance.guardarStandsDetalle(stands);
+    } catch (_) {}
+    try {
+      final plantillas = await runWithAuth((api, token) => api.listarPlantillas(token));
+      await DatabaseService.instance.guardarPlantillasPublicadas(plantillas);
+    } catch (_) {}
   }
 
   Future<SyncPayload> _fetchSyncWithRefresh(AuthSession current) async {

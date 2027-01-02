@@ -6,7 +6,13 @@ import '../services/database_service.dart';
 class RuleEditorScreen extends StatefulWidget {
   final RuleItem? existingRule;
 
-  const RuleEditorScreen({super.key, this.existingRule});
+  /// Patrón prellenado al crear una respuesta desde un mensaje recibido (Logs).
+  final String? patronInicial;
+
+  /// Nombre sugerido para la regla nueva creada desde Logs.
+  final String? nombreSugerido;
+
+  const RuleEditorScreen({super.key, this.existingRule, this.patronInicial, this.nombreSugerido});
 
   @override
   State<RuleEditorScreen> createState() => _RuleEditorScreenState();
@@ -44,9 +50,9 @@ class _RuleEditorScreenState extends State<RuleEditorScreen> {
   void initState() {
     super.initState();
     final r = widget.existingRule;
-    _nameCtrl = TextEditingController(text: r?.name ?? '');
+    _nameCtrl = TextEditingController(text: r?.name ?? widget.nombreSugerido ?? '');
     _categoryCtrl = TextEditingController(text: r?.category ?? 'FAQs');
-    _patternCtrl = TextEditingController(text: r?.pattern ?? '');
+    _patternCtrl = TextEditingController(text: r?.pattern ?? widget.patronInicial ?? '');
     _responseCtrl = TextEditingController(text: r?.responseText ?? '');
     _priorityCtrl = TextEditingController(text: '${r?.priority ?? 80}');
     _requiredStateCtrl = TextEditingController(text: r?.requiredState ?? '');
@@ -57,6 +63,10 @@ class _RuleEditorScreenState extends State<RuleEditorScreen> {
     _delayMinCtrl = TextEditingController(text: r?.delayMinMs?.toString() ?? '');
     _delayMaxCtrl = TextEditingController(text: r?.delayMaxMs?.toString() ?? '');
 
+    if (r == null && widget.patronInicial != null && widget.patronInicial!.trim().isNotEmpty) {
+      // Un mensaje recibido se convierte en regla por coincidencia de contenido.
+      _matchType = 'contains_any';
+    }
     if (r != null) {
       _matchType = r.matchType;
       _fuzzyThreshold = r.fuzzyThreshold.clamp(0.45, 0.99);

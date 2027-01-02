@@ -55,6 +55,12 @@ Menú: Inicio · Empresas · Plano · Reservas y ventas · Plantillas · Mis rep
 
 **Reservas y ventas.** Bloqueos (con días transcurridos; liberar), negociaciones propias, cambio de stand, cuotas y comprobantes.
 
+**Ficha de la operación.** Resumen con etapa, vencimiento, forma de pago, primera cuota pactada, fecha de la segunda cuota (en rojo si venció), fecha tope del saldo, pagado y saldo. Acciones: registrar pago con comprobante adjunto desde el teléfono (PDF/JPG/PNG ≤ 5 MB, monto prellenado con lo pactado), generar documento con los detalles de la negociación, generar contrato desde la plantilla publicada, compartir por WhatsApp con enlace temporal o enviar por el correo de EMC, extender 3 días y cancelar con motivo.
+
+**Formulario de negociación (desde el plano).** Empresa, paquete, forma de pago (Contado o 2 cuotas), contacto y cargo opcionales y descuento permitido mostrando el máximo fijado por el Admin. Con 2 cuotas exige el monto de la primera cuota (mínimo 50 % del total) y la fecha comprometida de la segunda cuota o saldo (nunca pasada ni posterior a la fecha tope).
+
+**Sin conexión (RNF-06).** Banner global con la fecha del último dato guardado; empresas, operaciones, plano, paquetes, cuentas, notificaciones y conocimiento oficial se leen de la caché local con aviso; empresas nuevas con KYC y conocimientos propios se capturan en local y se envían al volver la conexión; vender, cobrar y generar documentos exigen internet y lo avisan.
+
 **Plantillas.** Código, nombre, tipo, estado, fecha; solo publicadas; duplicar y editar cuerpo.
 
 **Mis reportes.** Ocupación general, oportunidades por etapa, ventas, progreso, exportar CSV, respaldo Excel.
@@ -69,7 +75,7 @@ Menú: Inicio · Empresas · Plano · Reservas y ventas · Plantillas · Mis rep
 
 En escritorio están todos los menús. ChatBot muestra reglas, registros, ajustes y simulador; responder WhatsApp ocurre en el teléfono.
 
-**ChatBot.** Panel (respuestas, reglas activas, chats pausados, ignoradas hoy, permisos: ajustes restringidos, notificaciones, batería, alertas de asesor; reglas más usadas) · Reglas · Logs · Ajustes (horarios, pausa, filtros, simulador).
+**ChatBot.** Panel (respuestas, reglas activas, chats pausados, ignoradas hoy con acceso directo a responderlos, permisos: ajustes restringidos, notificaciones, batería, alertas de asesor — visibles también en escritorio con nota —; reglas más usadas) · Reglas · Logs (cada registro indica quién respondió —bot, ejecutivo o nadie— y los mensajes recibidos permiten «Crear respuesta desde este mensaje», que abre el editor de reglas con el texto cargado) · Ajustes (horarios, pausa, filtros, permisos de Android, cuenta EMC con suscripción de avisos, respaldo local y privacidad, simulador). En escritorio el ChatBot supervisa; responder WhatsApp ocurre en el teléfono.
 
 ## 4. Formulario de venta
 | Campo | Regla |
@@ -79,7 +85,8 @@ En escritorio están todos los menús. ChatBot muestra reglas, registros, ajuste
 | Contacto y cargo | Opcional |
 | Descuento | Solo porcentajes permitidos |
 | Forma de pago | Contado o Cuotas* |
-| Montos | Cuota 1, saldo, cuota 2 o contado, según corresponda |
+| Montos | En 2 cuotas se pactan en el formulario el monto de la primera cuota (mínimo 50 % del total) y la fecha comprometida de la segunda cuota o saldo (nunca posterior a la fecha tope, 15 días antes de la feria o la configurada). Al registrar cada pago, el monto viene prellenado con lo pactado |
+| Documento de negociación | Desde la ficha de la operación se genera el PDF con los detalles de la negociación (stands, totales, cuotas y fechas) y se comparte por WhatsApp o correo |
 | Total | Calculado; editable solo por Admin con motivo |
 | Comprobante | Obligatorio al registrar cada pago |
 | N.º de transacción o recibo | Obligatorio, sin repetidos |

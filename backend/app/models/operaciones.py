@@ -5,7 +5,7 @@ Aquí vive la garantía de que ningún stand se compromete dos veces:
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -54,6 +54,11 @@ class Operacion(BaseModel):
     precio_congelado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     extensiones: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     forma_pago: Mapped[str | None] = mapped_column(String(20))
+    #: Pactados en el formulario de negociación cuando la forma de pago es 2 cuotas
+    #: (petición del propietario): monto de la primera cuota y fecha comprometida del
+    #: saldo. La primera cuota nunca baja del 50 % y la fecha no pasa del tope del saldo.
+    monto_primera_cuota: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    fecha_compromiso_saldo: Mapped[date | None] = mapped_column()
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
     promocion_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("promocion.id", ondelete="SET NULL"), nullable=True

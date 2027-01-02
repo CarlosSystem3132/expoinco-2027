@@ -9,6 +9,7 @@ import {
   type RespuestaContacto,
 } from '../lib/api';
 import '../styles/w4.css';
+import TurnstileWidget from './TurnstileWidget';
 
 interface Mensaje {
   autor: 'sitio' | 'visitante';
@@ -35,6 +36,8 @@ export default function ChatWeb() {
   const [whatsapp, setWhatsapp] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [respuestaContacto, setRespuestaContacto] = useState<RespuestaContacto | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileLlave, setTurnstileLlave] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,7 +56,8 @@ export default function ChatWeb() {
     setMensajes((m) => [...m, { autor: 'visitante', texto: limpio }]);
     setOcupado(true);
     try {
-      const respuesta = await apiPublica.chat(limpio, chatId);
+      const respuesta = await apiPublica.chat(limpio, chatId, turnstileToken || null);
+      setTurnstileLlave((k) => k + 1);
       if (respuesta.chat_id) setChatId(respuesta.chat_id);
       setMensajes((m) => [...m, { autor: 'sitio', texto: respuesta.respuesta }]);
       if (!respuesta.coincide) setOfrecerFormulario(true);
@@ -83,7 +87,9 @@ export default function ChatWeb() {
         whatsapp: whatsapp.trim(),
         consulta: mensajes.filter((m) => m.autor === 'visitante').slice(-1)[0]?.texto ?? null,
         origen: 'chat',
+        turnstile_token: turnstileToken || null,
       });
+      setTurnstileLlave((k) => k + 1);
       setRespuestaContacto(resultado);
       setMensajes((m) => [
         ...m,
@@ -156,6 +162,7 @@ export default function ChatWeb() {
                       <input id="chat-whatsapp" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+59170000000" maxLength={30} />
                     </div>
                   </div>
+                  <TurnstileWidget onToken={setTurnstileToken} llave={turnstileLlave} />
                   <button
                     type="button"
                     className="btn btn-primary"

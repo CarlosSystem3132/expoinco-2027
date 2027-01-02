@@ -15,6 +15,7 @@ import {
   type StandPublico,
 } from '../lib/api';
 import '../styles/w4.css';
+import TurnstileWidget from './TurnstileWidget';
 
 // Coordenadas del plano oficial del Polideportivo (las del sitio existente).
 const STAND_COORDS: Record<number, { x: number; y: number; tx: number; ty: number }> = {
@@ -64,7 +65,7 @@ export default function InteractivePlano() {
   const [modo, setModo] = useState<Modo>('stands');
   const [paqueteElegido, setPaqueteElegido] = useState<string>(''); // id del paquete (modo paquete)
   const [seleccion, setSeleccion] = useState<Record<string, string>>({}); // stand_id -> paquete_id ('' = Básico)
-  const [filter, setFilter] = useState<'all' | 'disponibles' | 'reservados'>('all');
+  const [filter, setFilter] = useState<'all' | 'disponibles' | 'reservados' | 'vendidos'>('all');
   const [tooltip, setTooltip] = useState({ show: false, x: 0, y: 0, text: '' });
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -123,7 +124,12 @@ export default function InteractivePlano() {
   }, [stands]);
 
   const disponibles = (stands ?? []).filter((s) => s.estado_web === 'disponible');
-  const reservados = (stands ?? []).filter((s) => s.estado_web !== 'disponible');
+  // docs/07 «Estados del stand»: en la web, Reservado son los tres estados intermedios
+  // (Bloqueado, En negociación, Reservado) y Vendido se muestra aparte.
+  const reservados = (stands ?? []).filter(
+    (s) => s.estado_web !== 'disponible' && s.estado_web !== 'vendido',
+  );
+  const vendidos = (stands ?? []).filter((s) => s.estado_web === 'vendido');
 
   const paquetePorId = useCallback(
     (id: string) => paquetes.find((p) => p.id === id) ?? null,
@@ -373,6 +379,13 @@ export default function InteractivePlano() {
                 >
                   Reservados ({stands ? reservados.length : '…'})
                 </button>
+                <button
+                  type="button"
+                  className={`btn-filter-stand ${filter === 'vendidos' ? 'active' : ''}`}
+                  onClick={() => setFilter('vendidos')}
+                >
+                  Vendidos ({stands ? vendidos.length : '…'})
+                </button>
               </div>
             </div>
 
@@ -428,7 +441,8 @@ export default function InteractivePlano() {
                   const estaSeleccionado = stand ? stand.id in seleccion : false;
                   const atenuado =
                     (filter === 'disponibles' && ocupadoStand) ||
-                    (filter === 'reservados' && !ocupadoStand);
+                    (filter === 'reservados' && (!ocupadoStand || esVendido)) ||
+                    (filter === 'vendidos' && !esVendido);
                   return (
                     <g
                       key={numero}
@@ -649,6 +663,7 @@ interface DatosFormulario {
   pais: string;
   whatsapp: string;
   telefono?: string | null;
+  turnstile_token?: string | null;
 }
 
 function ModalFormulario(props: {
@@ -663,11 +678,22 @@ function ModalFormulario(props: {
   const [empresa, setEmpresa] = useState('');
   const [contactoNombre, setContactoNombre] = useState('');
   const [contactoCargo, setContactoCargo] = useState('');
+
+  // Mientras el formulario está abierto, la página de atrás no se desplaza
+  // (en celulares daba la sensación de que el formulario «se salía» de la pantalla).
+  useEffect(() => {
+    const antes = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = antes;
+    };
+  }, []);
   const [correo, setCorreo] = useState('');
   const [rubro, setRubro] = useState('');
   const [pais, setPais] = useState('Bolivia');
   const [whatsapp, setWhatsapp] = useState('');
   const [telefono, setTelefono] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
 
   const valido = empresa.trim() && contactoNombre.trim() && pais.trim() && whatsapp.trim().length >= 6;
 
@@ -713,6 +739,7 @@ function ModalFormulario(props: {
             <input id="r-telefono" value={telefono} onChange={(e) => setTelefono(e.target.value)} maxLength={30} />
           </div>
         </div>
+        <TurnstileWidget onToken={setTurnstileToken} />
         <div className="w4-total">
           <span>Total referencial</span>
           <span>{dinero(props.total)}</span>
@@ -735,6 +762,7 @@ function ModalFormulario(props: {
                 pais: pais.trim(),
                 whatsapp: whatsapp.trim(),
                 telefono: telefono.trim() || null,
+                turnstile_token: turnstileToken || null,
               })
             }
           >

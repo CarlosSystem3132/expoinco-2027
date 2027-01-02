@@ -55,6 +55,7 @@ class StandDetalle {
     required this.areaM2,
     required this.precioBase,
     this.habilitado = true,
+    this.numero,
   });
 
   final String id;
@@ -65,7 +66,17 @@ class StandDetalle {
   final String precioBase;
   final bool habilitado;
 
+  /// Número del stand en el plano oficial (1 a 52, mismas coordenadas que la web).
+  final int? numero;
+
   bool get isDisponible => habilitado && estado == 'disponible';
+
+  /// Número para ubicar el stand en la arena: el del backend o los dígitos del código.
+  int? get numeroEnPlano {
+    if (numero != null) return numero;
+    final digitos = RegExp(r'\d+').firstMatch(codigo)?.group(0);
+    return digitos == null ? null : int.tryParse(digitos);
+  }
 
   factory StandDetalle.fromJson(Map<String, dynamic> json) {
     final precioFijo = json['precio_fijo'];
@@ -89,6 +100,7 @@ class StandDetalle {
       areaM2: area,
       precioBase: base,
       habilitado: json['habilitado'] != false,
+      numero: (json['numero'] as num?)?.toInt(),
     );
   }
 }
@@ -152,6 +164,8 @@ class OperacionDetalle {
     required this.total,
     required this.extensiones,
     this.formaPago,
+    this.montoPrimeraCuota,
+    this.fechaCompromisoSaldo,
     this.venceEn,
     this.motivoCierre,
     this.stands = const [],
@@ -166,6 +180,11 @@ class OperacionDetalle {
   final String total;
   final int extensiones;
   final String? formaPago;
+
+  /// Pactados en la negociación cuando el pago es en 2 cuotas: monto de la primera
+  /// cuota (nunca menor al 50 % del total) y fecha comprometida de la segunda cuota.
+  final String? montoPrimeraCuota;
+  final String? fechaCompromisoSaldo;
   final String? venceEn;
   final String? motivoCierre;
   final List<OperacionLinea> stands;
@@ -185,6 +204,8 @@ class OperacionDetalle {
       total: (json['total'] ?? '0.00').toString(),
       extensiones: (json['extensiones'] as num?)?.toInt() ?? 0,
       formaPago: json['forma_pago'] as String?,
+      montoPrimeraCuota: json['monto_primera_cuota']?.toString(),
+      fechaCompromisoSaldo: json['fecha_compromiso_saldo']?.toString(),
       venceEn: json['vence_en']?.toString(),
       motivoCierre: json['motivo_cierre'] as String?,
       stands: raw is List
@@ -244,6 +265,8 @@ class SaldoOperacion {
     required this.saldoVencido,
     required this.pagosValidos,
     this.fechaLimiteSaldo,
+    this.fechaCompromisoSaldo,
+    this.compromisoVencido = false,
   });
 
   final String total;
@@ -253,6 +276,10 @@ class SaldoOperacion {
   final int pagosValidos;
   final String? fechaLimiteSaldo;
 
+  /// Fecha comprometida de la segunda cuota pactada en la negociación.
+  final String? fechaCompromisoSaldo;
+  final bool compromisoVencido;
+
   factory SaldoOperacion.fromJson(Map<String, dynamic> json) => SaldoOperacion(
         total: (json['total'] ?? '0.00').toString(),
         pagado: (json['pagado'] ?? '0.00').toString(),
@@ -260,6 +287,8 @@ class SaldoOperacion {
         saldoVencido: json['saldo_vencido'] == true,
         pagosValidos: (json['pagos_validos'] as num?)?.toInt() ?? 0,
         fechaLimiteSaldo: json['fecha_limite_saldo'] as String?,
+        fechaCompromisoSaldo: json['fecha_compromiso_saldo'] as String?,
+        compromisoVencido: json['compromiso_vencido'] == true,
       );
 }
 
@@ -411,4 +440,26 @@ String etiquetaFase(String fase) {
     default:
       return fase;
   }
+}
+
+/// Enlace temporal público devuelto por `POST /v1/enlaces` (RF-56).
+class EnlaceCreado {
+  const EnlaceCreado({
+    required this.token,
+    required this.tipo,
+    required this.url,
+    this.venceEn,
+  });
+
+  final String token;
+  final String tipo;
+  final String url;
+  final String? venceEn;
+
+  factory EnlaceCreado.fromJson(Map<String, dynamic> json) => EnlaceCreado(
+        token: (json['token'] ?? '').toString(),
+        tipo: (json['tipo'] ?? '').toString(),
+        url: (json['url'] ?? '').toString(),
+        venceEn: json['vence_en']?.toString(),
+      );
 }

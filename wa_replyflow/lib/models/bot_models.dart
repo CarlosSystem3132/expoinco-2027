@@ -448,6 +448,12 @@ class SimulationResult {
   final bool notifyHuman;
   final bool inBusinessHours;
 
+  /// A3: quién resolvió el mensaje (`flujo`, `regla`, `guarda`, `ninguno`).
+  final String origen;
+
+  /// A3: intención del flujo EXPOINCO (constancia, guion_precios, derivacion…).
+  final String? intencion;
+
   const SimulationResult({
     required this.shouldReply,
     required this.status,
@@ -462,6 +468,8 @@ class SimulationResult {
     this.pauseChatSec = 0,
     this.notifyHuman = false,
     this.inBusinessHours = true,
+    this.origen = 'ninguno',
+    this.intencion,
   });
 
   factory SimulationResult.fromMap(Map<Object?, Object?> map) => SimulationResult(
@@ -478,6 +486,8 @@ class SimulationResult {
         pauseChatSec: ((map['pauseChatSec'] as num?) ?? 0).toInt(),
         notifyHuman: map['notifyHuman'] == true,
         inBusinessHours: map['inBusinessHours'] == true,
+        origen: (map['origen'] as String?) ?? 'ninguno',
+        intencion: map['intencion'] as String?,
       );
 }
 
@@ -520,6 +530,8 @@ String appLabel(String targetApp) => switch (targetApp) {
 
 String statusLabel(String status) => switch (status) {
       'replied' => 'Respondido',
+      'replied_flow' => 'Respondido (ChatBot EXPOINCO)',
+      'flow_aviso' => 'Aviso al ejecutivo',
       'simulated' => 'Simulado',
       'ignored_disabled' => 'Bot apagado',
       'ignored_app' => 'App desactivada',

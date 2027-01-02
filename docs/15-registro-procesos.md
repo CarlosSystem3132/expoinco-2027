@@ -1154,3 +1154,439 @@ La prueba se ejecutó 10 veces seguidas sin ningún fallo (no es frágil). `test
 
 
 
+
+---
+
+## Entrada 27 · 2026-12-31 · Fase A3 ChatBot (Android) sobre `wa_replyflow`
+
+**Encargo.** «Arranca con A3 ChatBot.» Fase **A3 ChatBot** según `docs/10-fases.md` (RF-24, RF-25, RF-52 a RF-55; criterio: «Flujos 05 §1 y §4 completos en un teléfono real»; incluye los flujos de `docs/05 §1.9` y §4 y el «Orden de respuesta» de `docs/08`).
+
+### Diseño
+
+El ChatBot responde desde el teléfono (`docs/11 §2.13`), es decir, desde el servicio nativo Kotlin que lee las notificaciones de WhatsApp. El motor de flujo vive en Kotlin (`ChatbotFlowEngine`), consulta los servicios `/v1/chatbot/*` de la API con el token de la sesión guardada por Flutter, y consume el contexto oficial sincronizado por Dart en la base compartida `replyflow.db` (modo WAL). Orden de respuesta implementado (`docs/08`): guardas → flujo EXPOINCO → reglas del ejecutivo → (IA en A4) → mensaje fijo y aviso. El texto del cliente solo se compara con patrones fijos: nunca se trata como instrucción.
+
+### Cambios realizados
+
+| # | Archivo | Cambio | RF |
+|---|---|---|---|
+| 1 | `android/.../ChatbotContexto.kt` (nuevo) | Datos puros del contexto oficial (reglas obligatorias, conocimiento, guiones: evento, stands, paquetes, promociones), contrato `ChatbotDatos` y `TelefonoResolver` (E.164, +591 para números bolivianos, comparación por últimos 8 dígitos) | RF-54, `docs/08` |
+| 2 | `android/.../ChatbotApiContract.kt` (nuevo) | Contrato puro `ChatbotApi` con resultados tipados (consulta, pago, propuesta, empresa directa, derivación) | RF-52 a RF-55 |
+| 3 | `android/.../ChatbotApiHttp.kt` (nuevo) | Cliente HTTP sobre `HttpURLConnection`: lee token y URL base de la base compartida, renueva el token ante `401` (`/v1/auth/refresh`) y persiste los nuevos | RF-24 |
+| 4 | `android/.../ChatbotFlowEngine.kt` (nuevo) | Motor de flujo puro y testeable: código de constancia (regex `OP-\d+`) con validación en la API; menú 1 pago / 2 coordinar / 3 modelo de contrato / 4 descuento; elección contado o 2 cuotas con cuentas, QR y enlace de contrato; derivación con pausa configurable (2 h por defecto); guiones en vivo (precios, fechas, disponibilidad) solo con contexto fresco — sin datos frescos no cita cifras ni afirma disponibilidad (RNF-06) y avisa; flujo de cliente directo §4 con captura de datos por guion y duplicados en la API; respuesta fija «sin respuesta segura» con enfriamiento y aviso | RF-52 a RF-55, `docs/05 §1.9 y §4`, `docs/08` |
+| 5 | `android/.../ChatbotDatosLocales.kt` (nuevo) | Implementación Android de `ChatbotDatos` sobre `replyflow.db`, con parseo del JSON de `/v1/chatbot/contexto` y fechas ISO en UTC (T6) | `docs/08` |
+| 6 | `android/.../ReplyFlowDatabase.kt` | `DB_VERSION` 3 (alineada con Dart); tablas nuevas `sync_chatbot_contexto`, `conversaciones_pendientes`, `chatbot_acciones_pendientes`, `mis_conocimientos` (mismo DDL que Flutter); lecturas de sesión/token/URL, búsqueda de empresa por nombre o celular, colas y marca de respuesta fija; ajustes nuevos sembrados (`chatbot_flow_enabled`, `fixed_fallback_enabled`, `fixed_fallback_text`) | RF-24, RF-25 |
+| 7 | `android/.../NotificationParser.kt` | Los avisos de multimedia (foto, audio, documento, ubicación) ya no se descartan: se reportan como evento `esArchivo` para avisar al ejecutivo SIN leerlos; los avisos de sistema siguen descartándose | RF-55 |
+| 8 | `android/.../ReplyFlowNotificationListener.kt` | Nuevo pipeline por mensaje: guardas (motor de reglas vacío) → flujo EXPOINCO → reglas del ejecutivo. Despacho de burbujas con estado, pausa, log `replied_flow`, aviso local al ejecutivo, cola de conversaciones de empresas registradas (entrante/saliente) y cola de derivaciones sin conexión | RF-24, `docs/08` |
+| 9 | `android/.../HandoffNotifier.kt` | Nuevo `showAviso(titulo, detalle)` para los avisos del flujo (archivo recibido, código desde otro número, sin respuesta segura…) | RF-55 |
+| 10 | `android/.../MainActivity.kt` | `simulateMessage` ejecuta el pipeline completo en modo simulación (guardas → flujo → reglas) sin red ni avisos reales, con `esArchivo`; devuelve `origen` e `intencion` | `docs/03 §3` |
+| 11 | `android/.../Models.kt` | Estados de log `replied_flow` y `flow_aviso` | — |
+| 12 | `android/app/src/test/.../ChatbotFlowEngineTest.kt` (nuevo) | 21 pruebas JUnit puras con fakes: constancia válida/sin número/número distinto, archivo, menú 1–4, pago 2 cuotas con enlaces completos, número no registrado, derivación con y sin conexión, precios con contexto fresco y vencido, disponibilidad con y sin sincronización reciente (RNF-06), fechas, cliente directo (nueva y de otro ejecutivo), respuesta fija, flujo desactivado, intento de inyección de instrucciones y `TelefonoResolver` | RF-52 a RF-55 |
+| 13 | `lib/models/chatbot_models.dart` (nuevo) | Modelos tipados: `ContextoChatbot` (guiones), `ConsultaChatbotRespuesta`, `PagoChatbotRespuesta`, `PropuestaChatbotRespuesta`, `EmpresaDirectaRespuesta`, `DerivarRespuesta`, `ConversacionPendiente`, `ConocimientoPropio`, `PerfilIARegistro` | RF-24, RF-25 |
+| 14 | `lib/services/api_client.dart` | Métodos para `/v1/chatbot/contexto|consulta|pago|propuesta|empresa|derivar`, `/v1/conversaciones` y `/v1/perfil-ia` (GET/PUT) | RF-24, RF-25 |
+| 15 | `lib/services/database_service.dart` | `dbVersion` 3; tablas nuevas con el mismo DDL que Kotlin; CRUD de contexto, colas de conversaciones y acciones, y conocimientos propios | RF-24, RF-25 |
+| 16 | `lib/services/chatbot_service.dart` (nuevo) | Orquestación en Flutter: sincroniza el contexto oficial, sube la cola de conversaciones (las rechazadas no se reintentan: los chats personales no se suben), reintenta derivaciones pendientes y gestiona los conocimientos propios con `perfil_ia` (privados del ejecutivo) | RF-24, RF-25, `docs/08` |
+| 17 | `lib/services/sync_service.dart` y `lib/main.dart` | Enganche: cada `/v1/sync` dispara `ChatbotService.alSincronizar()` sin romper nunca la sincronización general; el servicio se inicializa al arrancar | RF-33 |
+| 18 | `lib/screens/conocimiento_oficial_screen.dart` (nuevo) | Reglas obligatorias, guiones en vivo (evento, paquetes con precios y beneficios, promociones, plano sincronizado) y conocimiento oficial, solo lectura, con fecha y botón de actualización | RF-10, `docs/08` |
+| 19 | `lib/screens/mis_conocimientos_screen.dart` (nuevo) | Alta, edición, activación y borrado de conocimientos propios del ejecutivo, con sincronización privada vía `perfil_ia` | RF-25 |
+| 20 | `lib/screens/dashboard_screen.dart` y `lib/main.dart` | Tarjeta «ChatBot EXPOINCO» en el panel del ChatBot: estado del contexto, pendientes por subir, sincronización y accesos a «Conocimiento oficial» y «Mis conocimientos» | `docs/03 §3` |
+| 21 | `lib/screens/settings_screen.dart` | Sección «ChatBot EXPOINCO»: activar flujo oficial, respuesta fija y su texto, pausa al derivar publicada por el Admin, estado del contexto y cola pendiente | `docs/03 §3` |
+| 22 | `lib/screens/simulator_screen.dart`, `lib/models/bot_models.dart`, `lib/services/native_bridge.dart` | El simulador prueba el pipeline completo: chip «Enviar foto» (RF-55), ejemplos A3 (`OP-000123`, «2 cuotas», «cuánto cuesta un stand», «quiero reservar…», «descuento»), e muestra origen e intención del flujo | `docs/03 §3` |
+| 23 | `test/chatbot_models_test.dart` (nuevo) | Pruebas Dart del parseo exacto de las respuestas del backend y de los mapas locales (contexto, consulta, pago, empresa directa, derivación, conversación pendiente, conocimiento propio) | RF-52 a RF-55 |
+
+### Verificación ejecutada (2026-12-31, en entorno de desarrollo con red)
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter pub get` (Flutter 3.50.4 stable, Dart 3.14.4) | OK, sin dependencias nuevas |
+| `flutter analyze` | **No issues found** |
+| `flutter test` | **23/23 pruebas aprobadas** (12 previas de A1/A2 + 11 nuevas de `chatbot_models_test.dart`) |
+| Compilación de los 15 archivos Kotlin principales contra `android-all` (API 14), embedding de Flutter 3.50.4 y androidx | **0 errores** |
+| `ChatbotFlowEngineTest` (JUnit 4, compilado con kotlinc 2.0.21 y ejecutado en JVM 17) | **23/23 pruebas aprobadas** |
+| `RuleEngineTest` (regresión del motor de reglas existente) | **7/7 pruebas aprobadas** |
+
+Durante la verificación se halló y corrigió un fallo real del motor de flujo: la intención de precios se evaluaba con `?.let` sobre un `Boolean` no nulo y se disparaba siempre (detectado por las pruebas 5, 6 y 7 de disponibilidad y respuesta fija). También se corrigió un comentario KDoc con `/v1/chatbot/*` que abría un comentario anidado en Kotlin, y el parseo de fechas ISO del contexto se fijó en UTC (T6) para que la ventana de frescura de 5 minutos de la disponibilidad no dependa de la zona horaria del teléfono.
+
+### Notas de implementación
+
+- **Número del cliente.** La notificación de WhatsApp no expone siempre el número (no se usa la API oficial, `docs/08 «Limitación»`): se resuelve con el título del chat cuando el contacto no está guardado (el título es el número) o buscando la empresa por nombre en la cartera sincronizada. Sin número verificable, el ChatBot no comparte datos: avisa al ejecutivo (`docs/05 §1.9`).
+- **Opción 3 del menú de constancia.** El enlace del modelo de contrato lo devuelve la API al elegir la forma de pago (RF-52). Si el cliente pide solo el modelo, se avisa al ejecutivo para que lo comparta: el ChatBot no inventa enlaces.
+- **Reglas obligatorias de EMC.** Sin IA (llega en A4) se cumplen por construcción: el flujo nunca promete descuentos, no registra pagos ni valida comprobantes, solo cita cifras sincronizadas y deriva ante descuento, reclamo o petición de persona. Las reglas publicadas se muestran en «Conocimiento oficial».
+- **Sin conexión.** Las derivaciones se aplican localmente con la última pausa configurada y quedan en `chatbot_acciones_pendientes`; las conversaciones de empresas registradas se encolan en `conversaciones_pendientes` y se suben al recuperar la conexión (`docs/04`).
+
+### Pendiente
+
+- Prueba integral en emulador o teléfono Android real contra el backend encendido: `flutter build apk`, `./android/gradlew -p android testDebugUnitTest` y recorrido de los flujos `docs/05 §1.9` y §4 con WhatsApp real.
+- Siguiente fase según `docs/10-fases.md`: **A4 Agente de IA** (RF-26, 27, 31, 32, 37, 41, 43, 58, 60).
+
+---
+
+## Entrada 28 · 2027-01-01 · Fase A4 Agente de IA (Android) sobre `wa_replyflow`
+
+**Encargo.** «Continúa con A4 Agente de IA.» Fase **A4 Agente de IA** según `docs/10-fases.md` (RF-26, RF-27, RF-31, RF-32, RF-37, RF-41, RF-43, RF-58 y RF-60; criterio: «Una acción no se ejecuta dos veces; ningún correo sale sin el ejecutivo; sin cupo usa reglas; no filtra datos»).
+
+### Diseño
+
+«El código decide qué hay que hacer; la IA ayuda a ordenar y redactar» (`docs/08 «Principio»`). La detección de pendientes y las listas base de acciones las genera la API **sin IA** (B4/B5); la app las muestra, el ejecutivo aprueba, edita o descarta, y la app ejecuta por la API, que garantiza idempotencia (RNF-11). La IA con claves propias del ejecutivo (en su dispositivo, cifradas con Android Keystore — RNF-04) solo ordena y redacta: enrutador con Gemini, Groq y OpenRouter por prioridad, enfriamiento ante fallo, 20 s máximo, cupo diario 20 por defecto (RF-41) y anonimización obligatoria previa (RNF-05). Sin IA o sin cupo, todo sigue funcionando con reglas y plantillas locales (RNF-12).
+
+### Cambios realizados
+
+| # | Archivo | Cambio | RF |
+|---|---|---|---|
+| 1 | `lib/models/agente_models.dart` (nuevo) | Modelos tipados: `AccionAgenteItem` con validación del catálogo cerrado, `EstrategiaPersonal`, `ProveedorIAConfig`, `PlanOTarea`, `NotificacionDetalle`, `RevisionCarteraResultado`, `EstrategiaEmpresaResultado`, `RecordatorioWhatsapp`, y las constantes del catálogo cerrado, acciones automáticas y niveles | RF-37, `docs/08` |
+| 2 | `android/.../AlmacenSeguro.kt` (nuevo) | Cifrado AES/GCM con clave custodiada por Android Keystore; secretos en SharedPreferences privadas. Las claves de IA nunca se escriben en SQLite ni llegan a la API | RNF-04 |
+| 3 | `android/.../MainActivity.kt` y `lib/services/native_bridge.dart` | Canal: `guardarSecreto`, `leerSecreto`, `borrarSecreto` y `abrirUrl` (para abrir `wa.me` con el recordatorio) | RF-26, RF-31 |
+| 4 | `lib/services/almacen_seguro.dart` (nuevo) | Envoltorio con sonda de soporte real; sin almacén seguro, la clave solo vive en memoria de la sesión y se avisa | RNF-04 |
+| 5 | `lib/services/ia_router.dart` (nuevo) | Enrutador: Gemini, Groq y OpenRouter por prioridad con `HttpClient`; enfriamiento de 5 min del proveedor que falla; 20 s totales; cupo diario por día configurable (defecto 20, RF-41); `AnonimizadorIA` que detecta y sustituye correos, teléfonos, NIT y razones sociales — si el texto aún contiene datos personales, no se llama (RNF-05); «Probar» por proveedor | RF-26, RF-41, RNF-04, RNF-05 |
+| 6 | `lib/services/api_client.dart` | Endpoints: bandeja y ciclo de acciones (`aprobar`, `descartar`, `ejecutada`), estrategia por empresa, revisión de cartera, nutrición (proponer/enviar), recordatorio de WhatsApp, correo desde plantilla y envío de PDF, y notificaciones (listar, contador, leída, leer todas) | RF-27, RF-31, RF-32, RF-58, RF-60 |
+| 7 | `lib/services/database_service.dart` y `ReplyFlowDatabase.kt` | `dbVersion` 4 (ambos lados): tablas `ia_proveedores` (sin claves), `acciones_agente_cache` y `agente_planes`; CRUD completo | RF-26, RF-33 |
+| 8 | `lib/services/agente_service.dart` (nuevo) | Corazón del agente: estrategia y nivel sincronizados vía `perfil_ia`; preparar estrategia por empresa nueva (RF-58); priorizar cartera (RF-43, RF-60); ciclo aprobar → ejecutar por tipo de acción → marcar ejecutada (la API rechaza la doble ejecución); ejecución manual de correo/invitación/nutrición desde el buzón de EMC (RF-59), recordatorio con texto y botón de WhatsApp (RF-31), tareas y seguimientos locales, generación de documentos desde plantilla publicada, sugerencia de liberación que solo informa; plan de la semana, propuesta de campaña y redacción de mensajes con IA anonimizada y respaldo local sin IA (RNF-12); planes y tareas sincronizados con `perfil_ia` (RF-33); notificaciones con contador (RF-27); enganche con `/v1/sync` sin romperlo | RF-27, RF-31, RF-32, RF-37, RF-43, RF-58, RF-60 |
+| 9 | `lib/screens/agente_screen.dart` (nuevo) | Cuatro pestañas (`docs/03 §3`): **Agente** (nivel Sugerir/Preparar/Automático, «Priorizar cartera», «Plan de la semana», «Propuesta de campaña», «Redactar mensaje» con códigos de empresa, bandeja con aprobar/editar y aplicar/descartar), **Mi estrategia** (objetivos, público, rubros, tono, oferta, canales), **Planes** (planes y tareas con estado, alta manual) y **Proveedores** (claves cifradas solo escritura, modelo, prioridad, activación, prueba, cupo diario y aviso si no hay almacén seguro) | RF-26, RF-32, RF-37, RF-41 |
+| 10 | `lib/screens/notificaciones_screen.dart` (nuevo) | Alertas del ejecutivo con filtro de no leídas, marcado individual y «leer todas» | RF-27 |
+| 11 | `lib/screens/company_detail_screen.dart` | Sección «Estrategia del agente» en la ficha de empresa: preparar estrategia base (RF-58) y aplicar o descartar cada acción pendiente | RF-58 |
+| 12 | `lib/main.dart` y `lib/services/sync_service.dart` | Icono de alertas con contador y acceso «Agentes IA» en la barra superior; inicialización y enganche del agente en cada sincronización | RF-27, RF-33 |
+| 13 | `test/agente_models_test.dart` (nuevo) | 19 pruebas Dart: catálogo cerrado exacto de `docs/08`, detección de acciones fuera de catálogo y solo informativas, estrategia con nivel por defecto Preparar y nivel inválido, modelos por defecto de los tres proveedores, cupo diario con reinicio por día y tope, anonimizador (detecta y sustituye; los prompts con códigos pasan limpios), revisión de cartera, estrategia por empresa, recordatorio `wa.me`, notificaciones y planes/tareas | RF-26, RF-37, RF-41, RNF-05 |
+
+### Cumplimiento del criterio de aceptación
+
+| Criterio de `docs/10` | Cómo se cumple |
+|---|---|
+| Una acción no se ejecuta dos veces | La API lo garantiza (`409 ya_ejecutada`, RNF-11) y la app solo ofrece «Aplicar» sobre acciones aprobadas |
+| Ningún correo sale sin el ejecutivo | Correo, invitación y nutricción solo se envían al pulsar «Aplicar»; el nivel Automático solo aprueba tareas y avisos, nunca envíos (`docs/11 §8.o`) |
+| Sin cupo usa reglas | `IARouterService.generar` devuelve error y el agente responde con plantillas y el plan local determinista (RNF-12) |
+| No filtra datos | Anonimizador previo obligatoria; los prompts usan códigos E01, E02…; las claves nunca salen del dispositivo (RNF-04, RNF-05) |
+
+### Verificación ejecutada
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test` | **42/42 pruebas aprobadas** (23 previas + 19 nuevas de `agente_models_test.dart`) |
+| Compilación de los 16 archivos Kotlin principales (incluido `AlmacenSeguro.kt`) contra `android-all` (API 14), embedding de Flutter 3.50.4 y androidx | **0 errores** |
+
+### Pendiente
+
+- Prueba integral en emulador o teléfono Android real contra el backend encendido, incluida una llamada real a un proveedor de IA con clave propia y el recorrido aprobar → aplicar → ejecutada.
+- Siguiente fase según `docs/10-fases.md`: **A5 Escritorio Windows** (RF-24, RF-32, RF-33; «Lo aprobado en escritorio aparece en el móvil»).
+
+---
+
+## Entrada 29 · 2027-01-01 · Fase A5 Escritorio Windows sobre `wa_replyflow`
+
+**Encargo.** «Seguimos con A5 Escritorio Windows.» Fase **A5 Escritorio Windows** según `docs/10-fases.md` (RF-24, RF-32 y RF-33; criterio: «Lo aprobado en escritorio aparece en el móvil»; `docs/03 §3`: «En escritorio están todos los menús. ChatBot muestra reglas, registros, ajustes y simulador; responder WhatsApp ocurre en el teléfono»).
+
+### Cambios realizados
+
+| # | Archivo | Cambio | RF |
+|---|---|---|---|
+| 1 | `windows/` (nuevo, generado con `flutter create --platforms=windows`) | Proyecto de escritorio Windows con título de ventana «EXPOINCO Ejecutivo»; `pubspec.yaml` añade `sqflite_common_ffi` y `sqlite3_flutter_libs` (SQLite real en escritorio) | RF-24 |
+| 2 | `lib/services/database_service.dart` | `inicializarFabrica()`: en Windows/Linux usa SQLite vía FFI con la base en `%APPDATA%/EXPOINCO/datos`; nuevos métodos que el motor Dart necesita (reglas activas, sesión de chat cruda, última respuesta por regla, conteo por hora, persistencia de sesión y logs simulados) | RF-24 |
+| 3 | `lib/services/rule_engine_dart.dart` (nuevo) | Porte fiel del motor de reglas Kotlin a Dart para el simulador de escritorio: guardas (bot, app, nombres propios, longitud, scope, filtros, pausa, dedup, cooldown, límite/hora, horario laboral), estados con TTL y palabras de reinicio, coincidencia exacta/contiene/empieza/regex/fuzzy con variantes y multi-burbuja, plantillas `{first_name}`/`{time}`, pausas y logs en las MISMAS tablas que usa Android | RF-24, `docs/03 §3` |
+| 4 | `lib/screens/simulator_screen.dart` | En Android usa el motor nativo; en escritorio (o si el puente falla) usa `MotorReglasDart`; los archivos simulados avisan que el flujo EXPOINCO corre en el teléfono | RF-24 |
+| 5 | `lib/main.dart` | `HomeShell` adaptable: en pantallas ≥900 px (escritorio) `NavigationRail` con los OCHO menús completos —Empresas, Plano, Ventas, Reportes, Agentes IA, ChatBot, Alertas y Mi perfil— y contenido centrado hasta 1200 px; en móvil se conserva la barra inferior de cinco menús con accesos por icono; inicialización de la fábrica FFI al arrancar | `docs/03 §3` |
+| 6 | `lib/models/sync_models.dart`, `lib/services/api_client.dart`, `lib/screens/perfil_screen.dart` (nuevo) | Menú **Mi perfil** (`GET/PATCH /v1/perfil`, ya existentes en el backend): nombre, apellido, experiencia, dirección, metas personales de monto y ventas, cambio de contraseña, respaldo de cartera y cierre de sesión; correo, rol y WhatsApp en solo lectura; accesible desde Configuración en móvil y como menú propio en escritorio | RF-23, `docs/03 §3` |
+| 7 | `lib/screens/dashboard_screen.dart` | ChatBot consciente de plataforma: en escritorio sustituye la lista de salud de Android por el banner «Modo escritorio: configuración y supervisión» con el texto de `docs/03 §3`; el interruptor maestro indica que el bot se ejecuta en el teléfono | RF-24 |
+| 8 | `lib/services/agente_service.dart` | `puedeEjecutarAqui` (solo Android, RF-32: «en escritorio propone y aprueba, en Android además ejecuta») y `ejecutarAprobadasPendientes()`: en cada sincronización, el teléfono ejecuta las acciones aprobadas —aquí o en escritorio— que no requieren interacción; los recordatorios por WhatsApp nunca se autoenvían y generan un aviso local | RF-32, RF-33, `docs/05 §7` |
+| 9 | `lib/screens/agente_screen.dart` | En escritorio la bandeja oculta «Aplicar»/«Editar y aplicar», muestra la nota «la ejecutará tu teléfono Android al sincronizar» en cada acción aprobada y un banner explicativo; aprobar y descartar siguen disponibles | RF-32 |
+| 10 | `lib/services/native_bridge.dart` y `MainActivity.kt` | `esAndroid`, `mostrarAviso` (canal → `HandoffNotifier.showAviso`) para avisar en el teléfono de los recordatorios aprobados pendientes de envío | RF-31, RF-32 |
+| 11 | `lib/screens/settings_screen.dart` | Acceso a «Mi perfil» desde la cuenta | `docs/03 §3` |
+| 12 | `test/rule_engine_dart_test.dart` (nuevo) | 10 pruebas del motor Dart contra **SQLite real vía FFI** con el esquema completo A1–A4: saludo con `{first_name}`, estados con `<<<SPLIT>>>`, derivación con pausa de 2 h, chat pausado, fuzzy («preiso»), sin coincidencia, bot apagado, deduplicación, registros en la tabla de logs y verificación de las doce tablas del esquema compartido | RF-24, RF-33 |
+
+### Cumplimiento del criterio de aceptación
+
+| Criterio de `docs/10` | Cómo se cumple |
+|---|---|
+| Lo aprobado en escritorio aparece en el móvil | Las acciones viven en la API; el escritorio solo aprueba y, al sincronizar, el teléfono las ejecuta (`ejecutarAprobadasPendientes`, `docs/05 §7`). Reglas, conocimientos, estrategia y planes viajan por `perfil_ia` (RF-33) y el ChatBot configurado en escritorio usa la misma base/esquema que el teléfono al restaurar un respaldo o sincronizar |
+| Todos los menús en escritorio | `NavigationRail` con Empresas, Plano, Ventas, Reportes, Agentes IA, ChatBot, Alertas y Mi perfil |
+| ChatBot: configurar y supervisar; responder en el teléfono | Banner de supervisión, reglas/registros/ajustes/simulador operativos en escritorio; el envío por WhatsApp sigue siendo exclusivo del Android (RF-24) |
+
+### Verificación ejecutada
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test` | **52/52 pruebas aprobadas** (42 previas + 10 nuevas del motor Dart con SQLite FFI real) |
+| Compilación Kotlin completo (16 archivos) | **0 errores** |
+
+### Pendiente
+
+- **Compilación y prueba en una máquina Windows real**: `flutter build windows` y recorrido completo (este entorno es Linux sin toolchain de escritorio ni privilegios para instalarlo). Queda como verificación del propietario, junto con la prueba integral en teléfono Android de fases anteriores.
+- Limitación documentada: en Windows las claves de IA quedan solo en memoria de la sesión (no hay Android Keystore); el almacén seguro de Windows (Credential Manager) queda como mejora futura y la app lo advierte al guardar claves (RNF-04).
+- Siguiente fase según `docs/10-fases.md`: **A6 Cierre** («Prueba integral de web, panel y app; recorrido completo de reserva a venta aprobado»).
+
+---
+
+## Entrada 30 · 2027-01-01 · Verificación con red: frontend compilado, regresión del backend y parches de push
+
+**Encargo.** «Sí» al plan de continuación: (1) asegurar el código con parches para el push y (2) avanzar A6 con lo verificable en este entorno (red, Python 3.12, Node 22).
+
+### Procesos ejecutados
+
+| # | Proceso | Resultado |
+|---|---|---|
+| 1 | Commits locales de A3 (`972eb93`) y A4+A5 (`2c02771`) y generación de parches con `git format-patch origin/main..HEAD` | Dos parches (`0001` A3, `0002` A4+A5) **verificados en un worktree limpio sobre `686bfa9`: aplican sin conflictos** |
+| 2 | `npm install && npm run build` en `frontend/` (Node 22.23.4 instalado en local porque Astro exige ≥22.23.4) | **Compilación completa por primera vez**: 20 páginas generadas (`/index.html` + 19 rutas de `/panel/*`) en `frontend/dist/` (3,2 MB). Queda **cerrado el pendiente histórico** de `docs/14 §6 bis` y de las entradas 14 y 21: «la compilación del sitio no está verificada… pendiente del `npm install && npm run build` en una máquina con red» |
+| 3 | Entorno Python del backend creado en local (venv sin pip del sistema + `get-pip`) e instalación de `requirements.txt` con versiones fijas | OK; `weasyprint` importa correctamente (librerías Pango disponibles) |
+| 4 | Suite completa del backend contra SQLite en memoria (`docs/16 §9`) | **239 pruebas pasan, 1 omitida** (`test_07_concurrencia_postgres`, que exige `DATABASE_URL_TEST` con PostgreSQL real, como está documentado). Sin fallos |
+| 5 | Calidad: `ruff check app tests` y `mypy app` | **0 errores** en 133 archivos |
+
+### Estado resultante
+
+- Backend, sitio público, panel Admin y app del ejecutivo (A1–A5) quedan **verificados en todo lo verificable sin dispositivos**: 239 pruebas de backend + compilación completa del frontend + 52 pruebas Dart + 30 pruebas Kotlin + análisis estáticos limpios en ambos lenguajes.
+- Las fases A3–A5 están **commiteadas en local** y con parches listos para que el propietario haga `git am` + `git push` a `main` (el entorno de desarrollo bloquea credenciales: intento documentado en la sesión).
+- Pendientes que exigen al propietario: push de los parches, `flutter build windows` en una máquina Windows, APK en teléfono Android real y, cuando decida vender, la lista de `docs/18 §15`.
+
+---
+
+## Entrada 31 · 2027-01-01 · Fase A6 (parcial): prueba integral ejecutada en entorno local
+
+**Encargo.** «Continúa con A6.» Fase **A6 Cierre** (`docs/10-fases.md`: «Prueba integral de web, panel y app; recorrido completo de reserva a venta aprobado»).
+
+### Qué se ejecutó
+
+Se levantó el backend en local (SQLite, siembra automática completa), se sirvieron el sitio y el panel **compilados** en `http://localhost:4321` y se ejecutó el recorrido **por la interfaz real** con navegador automatizado. El acta completa, con la tabla de 16 pasos observados, quedó en **`docs/19-plan-prueba-integral.md` §1**.
+
+**Recorrido completo de reserva a venta: APROBADO.** Login del Admin con cambio de contraseña obligatorio → alta de ejecutiva con contraseña de un solo uso → plano en vivo con 52 stands → selección de 2 stands con retención de 10 minutos → formulario → **reserva OP-000001 confirmada** con ejecutiva asignada y enlace `wa.me` con el texto exacto de `docs/05 §1.8` → empresa creada en el panel → bloqueo → negociación (vence en 3 días) → pago contado 1764.00 USD con comprobante → **Vendido** → pago conciliado → plano público mostrando «Stand 1, Vendido» → auditoría con la cadena completa → notificación «Nueva reserva web» en la cuenta de la ejecutiva → indicadores reales en el inicio del panel. Complementarias: reserva vinculada a empresa existente por WhatsApp duplicado (sin crear otra), chat FAQ respondiendo con la FAQ oficial, publicación de las 6 plantillas desde el panel y **constancia PDF real descargada desde el enlace público**.
+
+### Defectos reales hallados por la prueba y corregidos
+
+| # | Defecto | Corrección | Verificación |
+|---|---|---|---|
+| 1 | Precios del sitio público como «$us 1.800» | «USD 1.800» en `Hero.astro`, `MapaPlano.tsx` y `lib/api.ts` | Sitio recompilado y comprobado |
+| 2 | El contador público agrupaba los Vendidos dentro de «Reservados», contra `docs/07` | Filtro y contador «Vendidos (N)» propios en `InteractivePlano.tsx` | En vivo: «Disponibles (50) · Reservados (0) · Vendidos (2)» |
+| 3 | `GET /v1/public/enlaces/{token}` devolvía JSON y **nunca entregaba el PDF** de la constancia (`docs/05 §1.7`, RF-52, RF-56) | `documents/router.py` sirve el PDF cuando el enlace es `documento:<id>` | Descarga real verificada (%PDF-1.7, 54 KB); **239 pruebas del backend pasan**, ruff y mypy limpios |
+
+### Qué falta para cerrar A6
+
+Solo lo que exige dispositivos del propietario: compilación Windows, APK en teléfono y el recorrido con los tres frentes reales. Quedó como lista de 19 casillas verificables en `docs/19` §2 (Windows, Android, recorrido integral y producción).
+
+### Cambios en esta entrada
+
+`docs/19-plan-prueba-integral.md` (nuevo), `backend/app/modules/documents/router.py`, `frontend/src/components/Hero.astro`, `frontend/src/components/InteractivePlano.tsx`, `frontend/src/components/panel/MapaPlano.tsx`, `frontend/src/lib/api.ts` y esta bitácora.
+
+---
+
+## Entrada 32 · 2027-01-01 · Identidad visual: la app viste los colores de la página y su plano de stands
+
+**Encargo.** «¿El estilo y colores de la página es igual en la app? Los colores de la página tiene que tener la app de ejecutivo, también el plano de stands.» **Respuesta comprobada: no lo era.** La web usa `--ink #0e1015` y `--yellow #fab800` (`global.css`) con la arena oscura del plano; la app usaba el tema Material claro del sistema con colores genéricos y una cuadrícula por sectores.
+
+### Cambios realizados
+
+| # | Archivo | Cambio |
+|---|---|---|
+| 1 | `lib/theme/marca_expoinco.dart` (nuevo) | Paleta **exacta del sitio público**: tinta `#0E1015`, amarillo `#FAB800`, papel, hueso `#E8E4D8`, y todos los colores de la arena y de los stands extraídos de `global.css` y `InteractivePlano.tsx`; `ThemeData` oscuro EXPOINCO (AppBar, navegación, botones, chips, tarjetas, campos, badges) y tema claro con la misma marca; colores y etiquetas de los cinco estados del stand |
+| 2 | `lib/main.dart` | La app usa el tema de marca; **modo oscuro por defecto, como la página** |
+| 3 | `lib/screens/floor_plan_screen.dart` | **El plano del ejecutivo es ahora la misma arena de la web**: lienzo 700×640 con las tres elipses, escenario punteado, pasillo, «ESCENARIO / ZONA PREFERENCIAL», «▲ ACCESO NORTE ▲» y «▼ ACCESO PRINCIPAL SUR ▼», y los 52 stands **en las coordenadas exactas del sitio público**, con el mismo aspecto (caja `#161922` con borde y número amarillos, reservado `#222631/#475063`, vendido `#241F18/#6B5A33`); selección con resplandor amarillo, atenuado por filtro, leyenda de los cinco estados, tooltip con código/sector/estado/precio y fichas aparte para stands fuera de coordenadas |
+| 4 | `lib/models/sales_models.dart` | `StandDetalle.numero` y `numeroEnPlano` para ubicar cada stand en la arena (número del backend o dígitos del código) |
+| 5 | `test/marca_expoinco_test.dart` (nuevo) | 4 pruebas que **fijan la paleta exacta de la web** y los colores de arena y stands, para que la app no vuelva a desalinearse |
+
+### Verificación
+
+`flutter analyze` sin incidencias · `flutter test` **56/56** (52 previas + 4 nuevas de marca).
+
+**Nota**: la web usa las tipografías Montserrat y Fira Sans; la app usa la tipografía del sistema con los mismos pesos y estilos. Incorporar esas fuentes exactas queda como mejora menor pendiente (evita una dependencia nueva; se puede añadir con `google_fonts` si el propietario la quiere).
+
+---
+
+## Entrada 33 · 2027-01-01 · Auditoría visual del sitio y el panel: desbordes y solapes corregidos
+
+**Encargo.** «Realiza un test a la página y al panel de admin; revisa que no existan errores, texto desbordado o sobrepuestos; corrige si los hay.»
+
+### Método
+
+Entorno local completo (backend con datos + sitio y panel compilados) y navegador automatizado. En **cada página** del sitio y del panel, y en **cuatro resoluciones** (390×844, 768×1024, 1024×768 y 1366×900), se ejecutaron tres comprobaciones automáticas: (1) errores de consola y de red, (2) **texto desbordado** (elementos cuyo contenido excede su caja sin scroll permitido) y desborde horizontal global, (3) **elementos encimados** (texto tapado por otro elemento, excluyendo los fondos de modal intencionales). También se auditaron los modales con contenido (crear ejecutivo, ficha de empresa, detalle de operación), los widgets del sitio (plano, chat) y el scroll completo de la portada.
+
+### Defectos hallados y corregidos
+
+| # | Defecto | Dónde | Corrección | Verificación |
+|---|---|---|---|---|
+| 1 | **Tarjetas de empresa de 75 px con el texto desbordado** («AGSA – Agencias Generales S.A.», «KOMATSU»…): la rejilla usaba 6 columnas fijas dentro de un acordeón de ~540 px | Sitio público, directorio de rubros (escritorio) | `.companies-grid` pasa a `repeat(auto-fill, minmax(150px, 1fr))` y `overflow-wrap: anywhere` en nombre y acrónimo | Pasó a 3 columnas de 169 px; 0 desbordes en 1366, 1024, 768 y 390 |
+| 2 | **La página completa se desbordaba horizontalmente en móvil** en Inicio (448 px), Operaciones (598 px) y Ejecutivos (755 px): las tablas y filas de alertas estiraban la rejilla porque sus hijos no tenían `min-width: 0` | Panel Admin (390 px) | `grid-template-columns: … minmax(0, 1fr)` en `.panel` (base y móvil), `min-width: 0` en `.contenido`, `.tarjeta` y `.tabla-envoltura`, `overflow-x: auto` garantizado en `.tabla-envoltura`, `.insignia` con ajuste de línea y `.rejilla-2` con `minmax(0,1fr)` | Página = 390 px exactos en todas las vistas; las tablas hacen scroll interno (correcto) |
+| 3 | **La navegación de escritorio del sitio desbordaba 10 px a 1024 px** de ancho | Sitio público (1024×768) | Nueva franja intermedia (961–1160 px) que compacta separación y tamaños del menú antes de saltar al menú móvil | `scrollWidth == viewport` en 1024; menú legible |
+
+### Resultado del barrido final
+
+- **Panel Admin — 16 páginas** (inicio, empresas, inventario, paquetes, operaciones, pagos, promociones, plantillas, envíos, ejecutivos, chat-faq, reportes, agentes-ia, configuración, auditoría, cuentas-qr) en escritorio: **0 desbordes, 0 solapes, 0 errores de consola**.
+- **Panel Admin en móvil (390 px)**: todas las vistas con `scrollWidth == viewport`; las tablas anchas hacen scroll dentro de su contenedor.
+- **Sitio público** en 390, 768, 1024 y 1366: **0 desbordes, 0 imágenes rotas, 0 errores**; el ticker de marcas es un deslizamiento intencional.
+- Interacciones re-verificadas tras los cambios: selección de stands del plano y botón «Continuar reserva» operativos; modales del panel con contenido, sin desbordes ni solapes.
+
+### Cambios en esta entrada
+
+`frontend/src/styles/global.css` (rejilla de empresas y franja de navegación 961–1160) y `frontend/src/styles/panel.css` (minmax/min-width y scroll de tablas). Compilación verificada (`npm run build`, 20 páginas) antes y después.
+
+---
+
+## Entrada 34 · 2027-01-01 · Preparación del despliegue gratuito en expoinco.pages.dev
+
+**Encargo.** «Monta el combo expoinco.pages.dev como recomiendas.» El propietario eligió la opción de subdominios gratuitos (no tocar el dominio de Hostinger) y confirmó que la app del ejecutivo se instalará individualmente, sin Play Store.
+
+### Piezas preparadas y verificadas
+
+| # | Pieza | Archivo | Verificación |
+|---|---|---|---|
+| 1 | **Proxy same-origin para Cloudflare Pages**: función que reenvía `/v1/*` a la API de Render, para que sitio, panel y API compartan el dominio `expoinco.pages.dev` (la cookie `SameSite=lax` del panel lo exige, `docs/19 §1.4`) | `frontend/functions/v1/[[path]].js` (nuevo) | Topología completa verificada en local con un servidor que imita Pages+función (`.despliegue/servidor_combo.py`): sitio y panel servidos desde un origen, 52 stands cargados vía `/v1` del mismo origen, **login del panel y renovación de cookie con HTTP 200**, reserva del plano operativa, 0 errores JS |
+| 2 | **Frontend compilable para mismo origen**: con `PUBLIC_API_URL` vacío, el bundle llama a `/v1/...` relativo (se verificó que no queda ninguna referencia a `localhost:8000` en `dist/`) | `frontend/src/lib/*` (ya lo soportaba) + guía | `npm run build` con la variable vacía: 20 páginas, correcto |
+| 3 | **Cabeceras de seguridad** para el sitio publicado | `frontend/public/_headers` (nuevo) | Se copia a `dist/` en cada compilación |
+| 4 | **Correo por Resend** (plan gratuito, 100/día) como alternativa al relay de Hostinger, que sigue teniendo prioridad si está configurado | `backend/app/core/correo.py`, `config.py` (`RESEND_API_KEY`, `RESEND_REMITENTE`), `render.yaml` | `ruff` y `mypy` limpios; 24 pruebas de correos y documentos pasan |
+| 5 | **Widget Turnstile en los tres formularios públicos** (reserva, WhatsApp flotante y chat): el backend ya lo validaba (RNF-08) pero el frontend no lo enviaba — activar `TURNSTILE_ACTIVO=true` habría roto los formularios | `frontend/src/lib/turnstile.ts` y `components/TurnstileWidget.tsx` (nuevos), `InteractivePlano.tsx`, `WhatsappFlotante.tsx`, `ChatWeb.tsx`, `lib/api.ts` | Sin `PUBLIC_TURNSTILE_SITE_KEY` no se renderiza nada y los formularios funcionan igual (verificado en navegador: 0 widgets, reserva operativa); con Site Key, el widget entrega el token y se envía como `turnstile_token` |
+| 6 | **Guía paso a paso del despliegue** para el propietario: cuentas, Neon, Render con tabla de variables, Cloudflare Pages, puesta en marcha, R2, Resend, cron-job.org, Turnstile, APK y lista de verificación de 8 casillas | `docs/20-despliegue-gratuito.md` (nuevo) | Revisada contra la documentación vigente de los planes gratuitos (consultada el 2027-01-01) |
+
+### Hallazgo corregido en el camino
+
+La guía de Turnstile destapó un hueco real: el backend validaba el captcha pero **el frontend nunca enviaba el token**, así que activar la protección anti-bots habría dejado inoperativos la reserva web, el formulario de WhatsApp y el chat. Implementado el widget completo (inerte por defecto) y verificado.
+
+### Estado
+
+El repositorio queda **listo para desplegar**: el propietario solo debe crear las cuentas gratuitas y seguir `docs/20` (60–90 min). Tras la lista de verificación del paso 10 de esa guía, se ejecuta la prueba integral de `docs/19` sobre el dominio real.
+
+---
+
+## Entrada 35 · 2027-01-01 · Guía de despliegue `docs/20` reescrita en formato «mano guiada»
+
+**Encargo.** «La guía tiene que ser más detallada: ingresar a…, presionar el botón…, respuesta esperada…, copiar respuesta a…»
+
+`docs/20-despliegue-gratuito.md` se reescribió por completo con ese formato:
+
+- **16 secciones** con instrucciones atómicas: cada acción indica dónde ingresar, qué botón presionar (nombre en inglés tal como aparece y su traducción), qué campo rellenar con qué valor exacto, **qué debes ver en pantalla si va bien** («Respuesta esperada») y **qué valor copiar y en qué paso pegarlo** («Copia y guarda»).
+- **Hoja de registro** (§0.2): tabla de 13 valores para ir anotándolos según se crean, con la advertencia de no escribirlos nunca en el repositorio.
+- Tablas campo por campo para las 18 variables de Render (de dónde sale cada valor y en qué paso posterior se rellena), la configuración de Cloudflare Pages y las 4 variables de R2.
+- Verificaciones intermedias con URL exactas que deben responder (p. ej. `/health` con `{"estado":"ok"}` y `/v1/public/evento` como prueba clave del proxy).
+- Sección de **solución de problemas** (§13) con 12 síntomas, su causa más probable y la acción concreta.
+- Los datos citados se verificaron contra el código antes de publicar la guía: cabecera `X-Secreto-Tareas` de `/v1/internal/*`, ruta `/health`, variables `sync: false` del `render.yaml` y nombres de campo del panel.
+
+---
+
+## Entrada 36 · 2027-01-02 · Correcciones del propietario: modo sin conexión real y funciones del ChatBot visibles otra vez
+
+**Reclamo del propietario (textual).** «En configuraciones anteriormente tenía las configuraciones de permisos que actualmente ya no hay; al ChatBot se podían agregar respuestas recibidas pero ya no existe; en los logs se podía visualizar quién y qué respondió el ChatBot. Esas configuraciones no tenían que eliminarse, el objetivo era mantenerlas ajustándolas, no eliminarlas. Sin internet la app tenía que poder guardar copia de todo en SQLite; actualmente si no está conectado a la API, el ejecutivo no puede ver nada. ¿Por qué?»
+
+### Diagnóstico verificado (comparación código actual vs app original `31eb28b`)
+
+1. **Los permisos, las reglas y el detalle de logs nunca se eliminaron del código**: siguen idénticos. El problema fue de **visibilidad**: al convertir la app en EXPOINCO (A1), el panel del ChatBot —con sus cuatro permisos y sus botones— dejó de ser la pantalla principal y quedó dentro de la quinta pestaña; «Configuración» abría una pantalla sin ellos. Agravante real: en A5, en la app de **escritorio**, el checklist de permisos fue sustituido por un banner (ahí sí desaparecieron de la vista).
+2. **«Agregar respuestas recibidas»** como tal no existía en el código original; la capacidad de crear reglas sí, pero no había forma de convertir un mensaje recibido en respuesta desde los logs. Se implementa ahora.
+3. **El fallo sin conexión era real y grave**: solo la pestaña Empresas leía la copia local; Plano, Ventas, Reportes y la ficha de empresa llamaban **directamente a la API** y mostraban error sin red — **incumpliendo `docs/04`** («Sin conexión se consulta lo guardado, pero no se cambian estados ni se registran ventas»). Además la copia local no guardaba plantillas, documentos ni el detalle de los stands.
+
+### Correcciones realizadas
+
+| # | Corrección | Detalle |
+|---|---|---|
+| 1 | **Permisos del ChatBot de vuelta y visibles** | Nueva sección «Permisos y salud del ChatBot» en **Configuración** con los cuatro permisos (ajustes restringidos, acceso a notificaciones, batería, alertas de asesor), estado en vivo y botones que abren los ajustes del sistema. En escritorio ya no se ocultan: se muestran con la nota «se configuran en el teléfono Android». El checklist del panel del ChatBot se mantiene |
+| 2 | **Agregar respuestas a mensajes recibidos** | En **Logs**, cada mensaje tiene el botón **«Crear respuesta»**: abre el editor de reglas con el mensaje recibido ya cargado como patrón (coincidencia por contenido) y nombre sugerido. En el panel del ChatBot, la tarjeta **«Ignorados hoy»** ahora se toca y abre esos mensajes («toca para verlos y crear respuestas») |
+| 3 | **Logs: quién y qué respondió** | Cada registro muestra ahora el **remitente** («← Juan Pérez: hola…») y una línea explícita de **quién respondió**: «Respondió: ChatBot · regla «Saludo» (Contiene…)», «Respondió: ChatBot EXPOINCO (constancia)», «Simulación… (no se envió)», «No respondió: ninguna regla coincidió — crea una respuesta con el botón de abajo», etc. |
+| 4 | **Modo sin conexión completo (`docs/04`, RNF-06)** | Base local **v5**: nuevas copias de **detalle de stands** (número, área, precio, estado), **plantillas publicadas** y **documentos por empresa** (Dart y Kotlin). La sincronización guarda además el detalle del plano y las plantillas en cada pasada. **Todas las pantallas leen primero la copia local**: Plano (arena completa desde SQLite), Ventas (operaciones locales en solo lectura), Reportes (calculados del plano y operaciones guardados) y ficha de empresa (documentos y plantillas guardados). Franja ámbar **«Sin conexión — mostrando tu copia local (última sincronización: fecha)»** en toda la app con botón Reintentar. Sin internet quedan **bloqueadas** las ventas, pagos, cambios de estado y generación de documentos, con aviso explícito (RNF-06) |
+
+### Verificación
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter analyze` | **0 incidencias** |
+| `flutter test` | **61/61** (56 previas + 5 nuevas de `modo_sin_conexion_test.dart`: ida y vuelta de stands, plantillas, documentos por empresa, operaciones locales y detección de fallos de red) |
+| Compilación Kotlin (BD v5) | **0 errores** |
+
+Con esto la app cumple `docs/04`: con o sin internet, el ejecutivo **ve su cartera, el plano, sus ventas, sus reportes y los documentos guardados**; sin internet solo se consulta, no se opera.
+
+---
+
+## Entrada 37 · 2027-01-02 · Tres correcciones del propietario: error `_dependents`, desbordes en la app y flujo de negociación completo
+
+**Reclamo del propietario (textual).** «Al guardar una nueva empresa sale error `'_dependents.isEmpty': is not true`. También existen errores de desborde, texto que no se ajusta. Al iniciar negociación solo muestra nombre de empresa, paquete, forma de pago y descuento; no se puede subir comprobante, generar documento de contrato, botón para cancelar negociación, descargar, etc.»
+
+### Causas encontradas y corregidas
+
+| # | Problema | Causa real | Corrección |
+|---|---|---|---|
+| 1 | `'_dependents.isEmpty': is not true` al guardar una empresa | Los controladores de texto se destruían **inmediatamente** tras `await showModalBottomSheet/showDialog`, mientras la ruta aún animaba su salida y los `TextField` seguían escuchando el controlador destruido. El patrón estaba en 8 diálogos de la app | Nueva utilidad `liberarControladores()` (libera tras terminar la animación) aplicada en **todos** los diálogos: nueva empresa, conocimientos, agente (4), ajustes (2), negociación, pago y cancelación. Verificado con análisis estático y pruebas |
+| 2 | Desbordes y texto que no se ajusta | `Row` sin `Expanded` en varias pantallas; el propio reclamo destapó uno real: la fila «código + total» y «Pagado/Saldo» de la ficha de operación desbordaban 8 px en 320 dp con texto grande | Corregidos: fila inferior de Logs → `Wrap`; selector de nivel del agente → chips en `Wrap`; chips del simulador → `Wrap`; chip de notificaciones → `Flexible`; título «Reglas más disparadas» → `Expanded`; dropdowns de empresa con puntos suspensivos; cifras de la ficha con `FittedBox`/`Wrap`. **Nueva prueba de widgets** (`desbordes_widget_test.dart`) que dibuja las pantallas a 320 dp con texto 1,3× y falla si algo desborda — de hecho cazó el desborde de 8 px antes de corregirlo |
+| 3 | Flujo de negociación incompleto | El formulario solo tenía empresa/paquete/forma de pago/descuento, y el registro de pago **no adjuntaba comprobante** aunque el backend ya lo soporta (`POST /v1/archivos` + `comprobante_id`, RF-36) | **Nueva ficha completa de la operación** (`operacion_detalle_screen.dart`) a la que se llega al tocar una venta o **automáticamente al confirmar «Iniciar negociación»**: resumen con saldo, **registrar pago con comprobante adjunto obligatorio** (selector nativo Android PDF/JPG/PNG ≤5 MB + subida multipart), **generar documento de contrato** desde la plantilla publicada, **compartirlo por WhatsApp con enlace temporal** (RF-56) o **enviarlo por el correo de EMC**, extender y **cancelar la negociación** con motivo. El formulario de negociación añade contacto y cargo (opcionales, `docs/03 §4`): el backend los guarda como contacto principal si la empresa no tenía (esquema y servicio ampliados, con pruebas del backend en verde). En escritorio el registro de pagos se reserva al teléfono (RF-32) |
+
+### Verificación
+
+| Comprobación | Resultado |
+|---|---|
+| `flutter analyze` | **0 incidencias** |
+| `flutter test` | **63/63** (61 previas + 2 nuevas de desbordes con detector de overflow) |
+| Backend: `ruff`, `mypy` y pruebas de negociación | **0 errores**, pruebas pasan |
+| Compilación Kotlin (selector nativo de archivos) | **0 errores** |
+
+---
+
+## Entrada 38 · 2027-01-02 · Flujo de negociación en 2 cuotas completo, como lo pidió el propietario
+
+**Petición del propietario (textual).** «Para el pago en 2 cuotas, se tiene que ingresar el monto de la primera cuota, fecha de la segunda cuota o saldo, descuento permitido, generar documento con los detalles de negociación, adjuntar comprobante.»
+
+### Qué se encontró y qué se construyó
+
+| Paso del flujo pedido | Antes | Ahora |
+|---|---|---|
+| Monto de la primera cuota | Solo al registrar el pago | **Se pacta en el formulario de negociación** (campo obligatorio con ayuda del mínimo: 50 % del total estimado, validado en la app y en el backend) y el formulario de pago se **prellena con el monto pactado** |
+| Fecha de la segunda cuota o saldo | No existía por operación | **Selector de fecha comprometida** en el formulario (obligatorio con 2 cuotas). El backend valida que no sea pasada ni supere la fecha tope del saldo (15 días antes de la feria o la configurada por el Admin). La ficha la muestra (en rojo si venció) junto a la fecha tope |
+| Descuento permitido | Existía el campo, sin guía | El formulario muestra **«Máximo permitido por el Admin: X %»** (nuevo `GET /v1/descuento-permitido`); el backend sigue validando y congelando el precio final (docs/07) |
+| Documento con los detalles de negociación | Solo el contrato desde plantilla | Nuevo botón **«Generar documento con detalles de negociación»** y endpoint `POST /v1/operaciones/{id}/documento-negociacion`: PDF de una hoja con el membrete corporativo que detalla empresa y contacto, stands y paquete, subtotal, descuento aplicado, total, forma de pago, primera cuota pactada, fecha de la segunda cuota, pagado, saldo, fecha tope y validez. Queda registrado como documento de la empresa y se comparte por WhatsApp o correo igual que el contrato |
+| Adjuntar comprobante | Ya implementado (entrada 37) | Sin cambios: selector nativo + subida multipart, obligatorio al registrar cada pago en el teléfono |
+
+### Detalles técnicos
+
+- **Modelo y base de datos:** `operacion.monto_primera_cuota` (numeric) y `operacion.fecha_compromiso_saldo` (date); migración Alembic `0002_negociacion_cuotas` (batch, sirve en SQLite y Postgres, con downgrade). `RespuestaOperacion` y el saldo de la operación exponen los campos nuevos (`fecha_compromiso_saldo`, `compromiso_vencido`).
+- **Reglas del backend:** primera cuota pactada ≥ 50 % del total y ≤ total (`cuota_insuficiente`, `cuota_mayor_que_total`); fecha compromiso ≥ hoy y ≤ fecha tope (`fecha_compromiso_pasada`, `fecha_compromiso_fuera_de_tope`); ambos campos solo con forma de pago 2 cuotas (`cuotas_sin_forma_de_pago`).
+- **Documento de negociación:** no usa plantilla publicada (es el resumen de trabajo, con el mismo membrete); se registra con `plantilla_version_id` nulo, archivo privado y auditoría `generar_documento_negociacion`. Solo para operaciones activas.
+- **App:** formulario con campos condicionales 2 cuotas (validación local mínima 50 % y fecha obligatoria), ficha con cuotas pactadas, fechas y fecha tope, prellenado del pago y botón del documento nuevo.
+
+### Verificación
+
+| Comprobación | Resultado |
+|---|---|
+| Backend: `pytest` (suite completa + 5 pruebas nuevas en `test_25_negociacion_cuotas.py`) | **0 fallos** |
+| Backend: `ruff` y `mypy app` (133 archivos) | **0 errores** |
+| Migración 0002 probada sobre SQLite y SQL generado para Postgres | Correcta, con downgrade |
+| `flutter analyze` / `flutter test` | **0 incidencias**, **63/63** |
+| Compilación Kotlin | **0 errores** |
+
+---
+
+## Entrada 39 · 2027-01-02 · Formularios flotantes del sitio: ya no se desbordan de la pantalla
+
+**Reclamo del propietario (textual).** «Corrijas el formulario flotante de reserva en la página, no se visualiza bien, se desborda de la pantalla. También del chat y WhatsApp.»
+
+### Causas encontradas (las tres reales, verificadas midiendo en un navegador)
+
+| Formulario | Causa del desborde |
+|---|---|
+| **Modal de reserva del plano** | Los dos botones largos («Cancelar (libera los stands)» y «Confirmar reserva») iban lado a lado sin permiso de salto de línea → se salían por el costado en celulares. La rejilla de campos no podía encoger (`1fr 1fr` sin `minmax(0,…)`), el alto máximo usaba `90vh` (que en celulares **no** descuenta la barra del navegador ni el teclado) y el widget anti-bot mide 300 px fijos, más que el ancho útil de un celular de 360 px |
+| **Formulario flotante de WhatsApp** | **No tenía alto máximo ni scroll interno**: con sus 6 campos + anti-bot + botones era más alto que la pantalla y se cortaba por abajo |
+| **Panel del chat** | Al aparecer el formulario corto (empresa + WhatsApp + anti-bot), la suma de cabecera + mensajes + preguntas + formulario + entrada superaba el alto del panel, que recortaba todo por `overflow: hidden`: la entrada de texto quedaba cortada |
+
+### Correcciones aplicadas (`src/styles/w4.css` y bloqueo de scroll en el modal)
+
+1. **Modal de reserva:** botones que saltan de línea y a ancho completo en celular; rejilla con `minmax(0, 1fr)` y campos con `width: 100%` y `min-width: 0`; alto máximo en `dvh` con respaldo `vh` (descuenta barra y teclado); scroll interno con `-webkit-overflow-scrolling`; `overflow-x: hidden`; anti-bot escalado al 85 % en pantallas de ≤400 px; la página de detrás ya no se desplaza mientras el formulario está abierto.
+2. **WhatsApp:** alto máximo `calc(100dvh − 116px)` con scroll interno; en celular ocupa el ancho completo con 12 px de margen.
+3. **Chat:** alto en `dvh`; cabecera y entrada fijas; mensajes con `min-height: 0` (ya no empujan y cortan la entrada); formulario corto con scroll propio y tope del 46 % del panel; preguntas frecuentes con tope y scroll.
+4. Los tres con `box-sizing: border-box`, `overscroll-behavior: contain` y márgenes seguros en pantallas de ≤480 px.
+
+### Verificación (navegador real, dos tamaños de celular)
+
+Prueba automatizada con Chromium (`.qa/verificar_flotantes.js`) sobre el sitio compilado, en **360×740** y **320×568**: se abre cada formulario y se miden sus límites dentro de la ventana.
+
+| Comprobación | 360×740 | 320×568 |
+|---|---|---|
+| Página sin desborde horizontal | ✅ | ✅ |
+| Formulario de WhatsApp cabe completo | ✅ (top 32, bottom 656) | ✅ (top 32, bottom 484) |
+| Panel del chat cabe y su entrada queda visible | ✅ | ✅ |
+| Modal de reserva cabe, sin desborde horizontal y con los botones dentro de la pantalla | ✅ | ✅ |
+
+Compilación de Astro: 20 páginas, sin errores.
+
+---
+
+## Entrada 40 · 2027-01-02 · Documentación de la app puesta al día (a pregunta del propietario)
+
+**Pregunta del propietario (textual).** «¿El documento de implementación de la app lo actualizaste?» **Respuesta honesta: no.** `wa_replyflow/DOCUMENTO_IMPLEMENTACION.md` seguía describiendo el ReplyFlow original («100 % local», «sin permiso INTERNET»): ni las fases A1–A6, ni la sincronización, ni ventas, ni el flujo de negociación, ni el modo sin conexión aparecían. Estaba completamente desactualizado.
+
+### Qué se actualizó
+
+| Documento | Cambio |
+|---|---|
+| **`wa_replyflow/DOCUMENTO_IMPLEMENTACION.md`** (reescrito completo, v2) | Describe la app real de hoy: doble vida (asistente comercial EXPOINCO con API + ChatBot local de WhatsApp), arquitectura en tres capas, base SQLite v5 con todas sus tablas, estructura real de archivos, pantallas y flujos (incluida la ficha de la operación y el flujo 2 cuotas paso a paso), modo sin conexión, escritorio Windows, requisitos y compilación con INTERNET, checklist Android 15, ChatBot con conocimiento y «de mensaje real a regla», limitaciones, solución de problemas (incluidos los fallos ya corregidos), privacidad (INTERNET declarado y para qué) y estado de verificación (63/63, Kotlin, backend) |
+| **`docs/03-pantallas.md`** | §3 App del ejecutivo: añadidas la **ficha de la operación** (todas sus acciones), el **formulario de negociación con 2 cuotas** y el **comportamiento sin conexión**; ChatBot ampliado (quién respondió, crear respuesta desde un mensaje, permisos visibles en escritorio). §4 Formulario de venta: montos pactados (primera cuota ≥ 50 % y fecha de la segunda cuota) y documento de negociación |
+| **`docs/04-modelo-datos.md`** | `operacion` incorpora `monto_primera_cuota` y `fecha_compromiso_saldo` con sus reglas |
+
+Los tres quedan alineados con el código entregado en los parches 0008 a 0011 y con esta bitácora.

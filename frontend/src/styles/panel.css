@@ -48,8 +48,16 @@ button {
 /* Estructura general del panel */
 .panel {
   display: grid;
-  grid-template-columns: 250px 1fr;
+  grid-template-columns: 250px minmax(0, 1fr);
   min-height: 100vh;
+}
+
+/* Sin min-width:0 los hijos de la rejilla crecen con su contenido y desbordan la
+   página entera en pantallas estrechas (tablas y filas de alertas). */
+.contenido,
+.tarjeta,
+.tabla-envoltura {
+  min-width: 0;
 }
 
 .lateral {
@@ -164,7 +172,7 @@ button {
 
 .rejilla-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -187,7 +195,7 @@ button {
 
 @media (max-width: 900px) {
   .panel {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .barra-movil {
@@ -440,6 +448,12 @@ table.tabla {
   font-size: 0.9rem;
 }
 
+.tabla-envoltura {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 table.tabla th {
   text-align: left;
   font-size: 0.75rem;
@@ -494,6 +508,8 @@ table.tabla tr:hover td {
   font-size: 0.72rem;
   font-weight: 600;
   border: 1px solid transparent;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .insignia.verde {
@@ -853,6 +869,8 @@ table.tabla tr:hover td {
   gap: 0.5rem;
   flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .mono {

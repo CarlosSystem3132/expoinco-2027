@@ -1,0 +1,452 @@
+From 122890014eab9bf05a37a5650c3235eb02e6dcbc Mon Sep 17 00:00:00 2001
+From: CarlosSystem3132 <CarlosSystem3132@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 16:25:01 +0800
+Subject: [PATCH 3/7] =?UTF-8?q?docs/15:=20entrada=2030=20=E2=80=94=20front?=
+ =?UTF-8?q?end=20compilado,=20regresi=C3=B3n=20del=20backend=20(239=20prue?=
+ =?UTF-8?q?bas)=20y=20parches=20de=20push=20verificados?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ docs/15-registro-procesos.md |  22 +++++++
+ frontend/package-lock.json   | 120 -----------------------------------
+ 2 files changed, 22 insertions(+), 120 deletions(-)
+
+diff --git a/docs/15-registro-procesos.md b/docs/15-registro-procesos.md
+index c34d539..9569118 100644
+--- a/docs/15-registro-procesos.md
++++ b/docs/15-registro-procesos.md
+@@ -1312,3 +1312,25 @@ Durante la verificación se halló y corrigió un fallo real del motor de flujo:
+ - **Compilación y prueba en una máquina Windows real**: `flutter build windows` y recorrido completo (este entorno es Linux sin toolchain de escritorio ni privilegios para instalarlo). Queda como verificación del propietario, junto con la prueba integral en teléfono Android de fases anteriores.
+ - Limitación documentada: en Windows las claves de IA quedan solo en memoria de la sesión (no hay Android Keystore); el almacén seguro de Windows (Credential Manager) queda como mejora futura y la app lo advierte al guardar claves (RNF-04).
+ - Siguiente fase según `docs/10-fases.md`: **A6 Cierre** («Prueba integral de web, panel y app; recorrido completo de reserva a venta aprobado»).
++
++---
++
++## Entrada 30 · 2027-01-01 · Verificación con red: frontend compilado, regresión del backend y parches de push
++
++**Encargo.** «Sí» al plan de continuación: (1) asegurar el código con parches para el push y (2) avanzar A6 con lo verificable en este entorno (red, Python 3.12, Node 22).
++
++### Procesos ejecutados
++
++| # | Proceso | Resultado |
++|---|---|---|
++| 1 | Commits locales de A3 (`972eb93`) y A4+A5 (`2c02771`) y generación de parches con `git format-patch origin/main..HEAD` | Dos parches (`0001` A3, `0002` A4+A5) **verificados en un worktree limpio sobre `686bfa9`: aplican sin conflictos** |
++| 2 | `npm install && npm run build` en `frontend/` (Node 22.23.4 instalado en local porque Astro exige ≥22.23.4) | **Compilación completa por primera vez**: 20 páginas generadas (`/index.html` + 19 rutas de `/panel/*`) en `frontend/dist/` (3,2 MB). Queda **cerrado el pendiente histórico** de `docs/14 §6 bis` y de las entradas 14 y 21: «la compilación del sitio no está verificada… pendiente del `npm install && npm run build` en una máquina con red» |
++| 3 | Entorno Python del backend creado en local (venv sin pip del sistema + `get-pip`) e instalación de `requirements.txt` con versiones fijas | OK; `weasyprint` importa correctamente (librerías Pango disponibles) |
++| 4 | Suite completa del backend contra SQLite en memoria (`docs/16 §9`) | **239 pruebas pasan, 1 omitida** (`test_07_concurrencia_postgres`, que exige `DATABASE_URL_TEST` con PostgreSQL real, como está documentado). Sin fallos |
++| 5 | Calidad: `ruff check app tests` y `mypy app` | **0 errores** en 133 archivos |
++
++### Estado resultante
++
++- Backend, sitio público, panel Admin y app del ejecutivo (A1–A5) quedan **verificados en todo lo verificable sin dispositivos**: 239 pruebas de backend + compilación completa del frontend + 52 pruebas Dart + 30 pruebas Kotlin + análisis estáticos limpios en ambos lenguajes.
++- Las fases A3–A5 están **commiteadas en local** y con parches listos para que el propietario haga `git am` + `git push` a `main` (el entorno de desarrollo bloquea credenciales: intento documentado en la sesión).
++- Pendientes que exigen al propietario: push de los parches, `flutter build windows` en una máquina Windows, APK en teléfono Android real y, cuando decida vender, la lista de `docs/18 §15`.
+diff --git a/frontend/package-lock.json b/frontend/package-lock.json
+index d98ea3a..ef79dea 100644
+--- a/frontend/package-lock.json
++++ b/frontend/package-lock.json
+@@ -92,9 +92,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -111,9 +108,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -130,9 +124,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -149,9 +140,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -470,9 +458,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -486,9 +471,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -502,9 +484,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -518,9 +497,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -786,9 +762,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -805,9 +778,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -824,9 +794,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -843,9 +810,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -862,9 +826,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -881,9 +842,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -900,9 +858,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -919,9 +874,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "LGPL-3.0-or-later",
+       "optional": true,
+       "os": [
+@@ -938,9 +890,6 @@
+       "cpu": [
+         "arm"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -963,9 +912,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -988,9 +934,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -1013,9 +956,6 @@
+       "cpu": [
+         "riscv64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -1038,9 +978,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -1063,9 +1000,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -1088,9 +1022,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -1113,9 +1044,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "Apache-2.0",
+       "optional": true,
+       "os": [
+@@ -1368,9 +1296,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1387,9 +1312,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1406,9 +1328,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1425,9 +1344,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1444,9 +1360,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1463,9 +1376,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -2697,9 +2607,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2720,9 +2627,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2743,9 +2647,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2766,9 +2667,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -4103,9 +4001,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -4122,9 +4017,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -4141,9 +4033,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -4160,9 +4049,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -4179,9 +4065,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -4198,9 +4081,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+-- 
+2.43.0
+

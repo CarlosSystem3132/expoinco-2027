@@ -146,6 +146,7 @@ export const apiPublica = {
     telefono?: string | null;
     stands: { stand_id: string; paquete_id?: string | null }[];
     token_sesion?: string | null;
+    turnstile_token?: string | null;
   }) =>
     pedir<RespuestaReserva>('/v1/public/reservas', {
       method: 'POST',
@@ -162,16 +163,21 @@ export const apiPublica = {
     whatsapp: string;
     consulta?: string | null;
     origen: 'whatsapp_web' | 'chat';
+    turnstile_token?: string | null;
   }) =>
     pedir<RespuestaContacto>('/v1/public/contactos', {
       method: 'POST',
       body: JSON.stringify({ pais: 'Bolivia', ...cuerpo }),
     }),
 
-  chat: (mensaje: string, chatId?: string | null) =>
+  chat: (mensaje: string, chatId?: string | null, turnstileToken?: string | null) =>
     pedir<RespuestaChat>('/v1/public/chat', {
       method: 'POST',
-      body: JSON.stringify({ mensaje, chat_id: chatId ?? null }),
+      body: JSON.stringify({
+        mensaje,
+        chat_id: chatId ?? null,
+        turnstile_token: turnstileToken ?? null,
+      }),
     }),
 };
 
@@ -186,5 +192,5 @@ export function tokenDeSesion(): string {
 
 export function dinero(valor: string | number): string {
   const numero = typeof valor === 'string' ? Number(valor) : valor;
-  return `$us ${numero.toLocaleString('es-BO', { maximumFractionDigits: 2 })}`;
+  return `USD ${numero.toLocaleString('es-BO', { maximumFractionDigits: 2 })}`;
 }

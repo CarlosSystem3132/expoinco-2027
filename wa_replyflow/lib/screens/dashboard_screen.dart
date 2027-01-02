@@ -2,17 +2,25 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/bot_models.dart';
+import '../services/chatbot_service.dart';
 import '../services/database_service.dart';
 import '../services/native_bridge.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 class DashboardScreen extends StatefulWidget {
   final VoidCallback onOpenRules;
   final VoidCallback onOpenSimulator;
+  final VoidCallback? onOpenConocimiento;
+  final VoidCallback? onOpenMisConocimientos;
+  final VoidCallback? onOpenLogsIgnorados;
 
   const DashboardScreen({
     super.key,
     required this.onOpenRules,
     required this.onOpenSimulator,
+    this.onOpenConocimiento,
+    this.onOpenMisConocimientos,
+    this.onOpenLogsIgnorados,
   });
 
   @override
@@ -52,11 +60,18 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
     return val == 'true' || val == '1';
   }
 
+  String _fechaCorta(String iso) {
+    final parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return iso;
+    return DateFormat('dd/MM HH:mm').format(parsed);
+  }
+
   Future<void> _refresh() async {
     final status = await NativeBridge.instance.getSystemStatus();
     final stats = await DatabaseService.instance.getDashboardStats();
     final settings = await DatabaseService.instance.getSettings();
     final paused = await DatabaseService.instance.getPausedSessions();
+    await ChatbotService.instance.recargarDesdeLocal();
     if (!mounted) return;
     setState(() {
       _status = status;
@@ -84,6 +99,7 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final esAndroid = NativeBridge.instance.esAndroid;
     final botEnabled = _boolSetting('bot_enabled');
     final waEnabled = _boolSetting('enable_whatsapp');
     final waBizEnabled = _boolSetting('enable_whatsapp_business');
@@ -128,11 +144,13 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                                         ),
                                   ),
                                   Text(
-                                    _status.listenerConnected
-                                        ? 'Servicio conectado • 100% local (\$0)'
-                                        : (_status.listenerEnabled
-                                            ? 'Permiso activo • esperando enlace'
-                                            : 'Falta activar acceso a notificaciones'),
+                                    !esAndroid
+                                        ? 'Se ejecuta en tu teléfono Android • configuración local'
+                                        : _status.listenerConnected
+                                            ? 'Servicio conectado • 100% local (\$0)'
+                                            : (_status.listenerEnabled
+                                                ? 'Permiso activo • esperando enlace'
+                                                : 'Falta activar acceso a notificaciones'),
                                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                           color: botEnabled
                                               ? cs.onPrimaryContainer.withValues(alpha: 0.8)
@@ -187,6 +205,106 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
 
                 const SizedBox(height: 14),
 
+                // ChatBot EXPOINCO (A3): contexto oficial y colas
+                ListenableBuilder(
+                  listenable: ChatbotService.instance,
+                  builder: (context, _) {
+                    final bot = ChatbotService.instance;
+                    final contextoOk = bot.contexto != null;
+                    return Card(
+                      elevation: 0,
+                      color: cs.surfaceContainerLow,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: cs.outlineVariant),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.smart_toy_rounded,
+                                  color: contextoOk ? cs.primary : Colors.orange.shade700,
+                                ),
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Text(
+                                    'ChatBot EXPOINCO',
+                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                                if (bot.ocupado)
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              contextoOk
+                                  ? 'Conocimiento oficial sincronizado.'
+                                      '${bot.contextoActualizadoEn != null ? " Última: ${_fechaCorta(bot.contextoActualizadoEn!)}" : ""}'
+                                  : 'Sin conocimiento oficial: sincroniza para que el ChatBot cite cifras oficiales.',
+                              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                            ),
+                            if (bot.conversacionesPendientes > 0 || bot.accionesPendientes > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Pendientes por subir: ${bot.conversacionesPendientes} conversaciones · '
+                                  '${bot.accionesPendientes} acciones',
+                                  style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+                                ),
+                              ),
+                            if (bot.ultimoError != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  bot.ultimoError!,
+                                  style: TextStyle(fontSize: 12, color: cs.error),
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                ActionChip(
+                                  avatar: const Icon(Icons.verified_rounded, size: 16),
+                                  label: const Text('Conocimiento oficial'),
+                                  onPressed: widget.onOpenConocimiento,
+                                ),
+                                ActionChip(
+                                  avatar: const Icon(Icons.lightbulb_rounded, size: 16),
+                                  label: const Text('Mis conocimientos'),
+                                  onPressed: widget.onOpenMisConocimientos,
+                                ),
+                                ActionChip(
+                                  avatar: const Icon(Icons.sync_rounded, size: 16),
+                                  label: const Text('Sincronizar'),
+                                  onPressed: bot.ocupado
+                                      ? null
+                                      : () async {
+                                          await ChatbotService.instance.alSincronizar();
+                                          await _refresh();
+                                        },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 14),
+
                 // Stats Grid
                 Row(
                   children: [
@@ -225,12 +343,16 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _StatCard(
-                        icon: Icons.filter_alt_outlined,
-                        label: 'Ignorados hoy',
-                        value: '${_stats.ignoredToday}',
-                        subtitle: 'filtros/cooldown',
-                        color: cs.secondary,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: widget.onOpenLogsIgnorados,
+                        child: _StatCard(
+                          icon: Icons.filter_alt_outlined,
+                          label: 'Ignorados hoy',
+                          value: '${_stats.ignoredToday}',
+                          subtitle: 'toca para verlos y crear respuestas',
+                          color: cs.secondary,
+                        ),
                       ),
                     ),
                   ],
@@ -238,9 +360,45 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
 
                 const SizedBox(height: 18),
 
-                // Android 15 Health Checklist
+                // Android 15 Health Checklist — en escritorio, banner de supervisión (RF-24)
+                if (!esAndroid) ...[
+                  Card(
+                    elevation: 0,
+                    color: cs.secondaryContainer,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    child: const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.desktop_windows_rounded),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Modo escritorio: configuración y supervisión',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 6),
+                          Text(
+                            'El ChatBot responde WhatsApp desde tu teléfono Android (RF-24). Aquí '
+                            'configuras reglas, horarios y filtros, revisas los registros y usas el '
+                            'simulador con el motor local. Todo se sincroniza con tu teléfono.',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 Text(
-                  'Estado del Sistema (Android ${_status.sdkInt > 0 ? _status.sdkInt : "15"})',
+                  esAndroid
+                      ? 'Estado del Sistema (Android ${_status.sdkInt > 0 ? _status.sdkInt : "15"})'
+                      : 'Permisos del ChatBot (se configuran en el teléfono Android)',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
@@ -254,9 +412,11 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                     children: [
                       _CheckRow(
                         title: '1. Ajustes restringidos (APK sideload)',
-                        subtitle: 'En Android 13-15: Info app → menú ⋮ → Permitir ajustes restringidos',
+                        subtitle: esAndroid
+                            ? 'En Android 13-15: Info app → menú ⋮ → Permitir ajustes restringidos'
+                            : 'Se configura en el teléfono Android',
                         ok: _status.listenerEnabled,
-                        actionLabel: 'Info app',
+                        actionLabel: esAndroid ? 'Info app' : 'En el teléfono',
                         onAction: () => NativeBridge.instance.openAppDetailsSettings(),
                       ),
                       const Divider(height: 1),
@@ -352,9 +512,12 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Reglas más disparadas',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: Text(
+                          'Reglas más disparadas',
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       TextButton(
                         onPressed: widget.onOpenRules,

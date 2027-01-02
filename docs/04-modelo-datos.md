@@ -16,7 +16,7 @@ Todas las tablas: `id` UUID, `creado_en`, `actualizado_en`. Las operativas lleva
 | paquete | nombre, descripción, precio, stands_incluidos, aplica_a, activo, orden |
 | paquete_beneficio | paquete, posición_stand(1,2,3), texto, orden |
 | promocion | nombre, tipo(porcentaje, monto), valor, detalle, stands, desde, hasta, activa |
-| operacion | código único, empresa, ejecutivo, fase(bloqueo, negociacion, reserva, venta, expirada, cancelada), origen, vence_en (nulo en bloqueo), bloqueado_en, precio_congelado_en, extensiones, forma_pago, subtotal, promocion, descuento_pct, total, motivo_ajuste, motivo_cierre |
+| operacion | código único, empresa, ejecutivo, fase(bloqueo, negociacion, reserva, venta, expirada, cancelada), origen, vence_en (nulo en bloqueo), bloqueado_en, precio_congelado_en, extensiones, forma_pago, monto_primera_cuota y fecha_compromiso_saldo (pactados en la negociación con pago en 2 cuotas; la primera cuota nunca menor al 50 % y la fecha nunca posterior a la fecha tope del saldo), subtotal, promocion, descuento_pct, total, motivo_ajuste, motivo_cierre |
 | enlace_publico | token, tipo(qr, contrato_modelo, propuesta, constancia), recurso, vence_en |
 | retencion | stand, token de sesión, vence_en |
 | operacion_stand | operación, stand, paquete, grupo_paquete, precio_aplicado, beneficios (copia), activo |

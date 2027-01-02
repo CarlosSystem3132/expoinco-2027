@@ -1,7 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/liberar_controladores.dart';
+
 import '../models/bot_models.dart';
+import '../screens/perfil_screen.dart';
+import '../services/chatbot_service.dart';
 import '../services/database_service.dart';
 import '../services/native_bridge.dart';
 import '../services/sync_service.dart';
@@ -19,6 +23,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<ContactFilterItem> _filters = [];
   List<ScheduleWindowItem> _schedules = [];
   String _dbPath = '';
+  SystemStatus? _status;
 
   @override
   void initState() {
@@ -34,12 +39,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       dbPath = (await NativeBridge.instance.getDatabasePath()) ?? '';
     } catch (_) {}
+    SystemStatus? status;
+    try {
+      status = await NativeBridge.instance.getSystemStatus();
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _settings = settings;
       _filters = filters;
       _schedules = schedules;
       _dbPath = dbPath;
+      _status = status;
       _loading = false;
     });
   }
@@ -74,7 +84,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-    ctrl.dispose();
+    liberarControladores([ctrl]);
     if (saved != null) {
       await _set(key, saved);
     }
@@ -100,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-    ctrl.dispose();
+    liberarControladores([ctrl]);
     if (saved != null && saved.isNotEmpty) {
       final uri = Uri.tryParse(saved);
       if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
@@ -490,6 +500,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     leading: const Icon(Icons.account_circle_outlined),
                     title: Text(user.nombreCompleto),
                     subtitle: Text('${user.correo} · Rol: ${user.rol}'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('Mi perfil')),
+                          body: const PerfilScreen(),
+                        ),
+                      ),
+                    ),
                   ),
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
@@ -519,6 +538,93 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text('Cerrar sesión', style: TextStyle(color: cs.error)),
                   subtitle: const Text('Limpia el acceso y los datos sincronizados del teléfono.'),
                   onTap: sync.logout,
+                ),
+              ],
+            );
+          },
+        ),
+
+        const Divider(height: 28),
+        _SectionTitle('Permisos y salud del ChatBot'),
+        _seccionPermisos(cs),
+
+        const Divider(height: 28),
+        _SectionTitle('ChatBot EXPOINCO (A3)'),
+        SwitchListTile(
+          title: const Text('Flujo oficial EXPOINCO'),
+          subtitle: const Text(
+            'Constancia, pago, guiones en vivo, cliente directo y derivación (docs/05 §1 y §4).',
+          ),
+          value: _bool('chatbot_flow_enabled', fallback: true),
+          onChanged: (v) => _set('chatbot_flow_enabled', v.toString()),
+        ),
+        SwitchListTile(
+          title: const Text('Respuesta fija cuando no hay respuesta segura'),
+          subtitle: const Text('Mensaje fijo y aviso al ejecutivo (docs/08 orden 6).'),
+          value: _bool('fixed_fallback_enabled', fallback: true),
+          onChanged: (v) => _set('fixed_fallback_enabled', v.toString()),
+        ),
+        ListTile(
+          title: const Text('Texto de la respuesta fija'),
+          subtitle: Text(
+            _str('fixed_fallback_text').isEmpty
+                ? 'Texto oficial por defecto'
+                : _str('fixed_fallback_text'),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.edit_rounded, size: 18),
+          onTap: () => _editStringSetting(
+            'fixed_fallback_text',
+            'Respuesta fija (sin respuesta segura)',
+            'Gracias por escribir a EXPOINCO 2027…',
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.pause_circle_outline_rounded),
+          title: const Text('Pausa del chat al derivar'),
+          subtitle: Text(
+            '${_str('pausa_derivacion_horas', '2')} horas · la publica el Admin y la app la consume (docs/08).',
+          ),
+        ),
+        ListenableBuilder(
+          listenable: ChatbotService.instance,
+          builder: (context, _) {
+            final bot = ChatbotService.instance;
+            return Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.verified_outlined),
+                  title: const Text('Contexto oficial del ChatBot'),
+                  subtitle: Text(
+                    bot.contextoActualizadoEn == null
+                        ? 'Sin sincronizar.'
+                        : 'Sincronizado: ${bot.contextoActualizadoEn}',
+                  ),
+                  trailing: bot.ocupado
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync_rounded),
+                  onTap: bot.ocupado
+                      ? null
+                      : () async {
+                          await ChatbotService.instance.alSincronizar();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('ChatBot actualizado desde la API.')),
+                            );
+                          }
+                        },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.upload_rounded),
+                  title: const Text('Cola pendiente'),
+                  subtitle: Text(
+                    '${bot.conversacionesPendientes} conversaciones y ${bot.accionesPendientes} acciones por subir.',
+                  ),
                 ),
               ],
             );
@@ -576,6 +682,140 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ],
     );
+  }
+
+  /// Permisos de sistema que el ChatBot necesita en Android (los mismos cuatro del
+  /// panel del ChatBot, ahora también accesibles desde Configuración — petición del
+  /// propietario: las configuraciones de permisos no debían desaparecer).
+  Widget _seccionPermisos(ColorScheme cs) {
+    final esAndroid = NativeBridge.instance.esAndroid;
+    if (!esAndroid) {
+      return Card(
+        elevation: 0,
+        color: cs.surfaceContainerLow,
+        child: const ListTile(
+          leading: Icon(Icons.phone_android_rounded),
+          title: Text('Los permisos del ChatBot se configuran en el teléfono Android'),
+          subtitle: Text(
+            'En el teléfono: Configuración → Permisos y salud del ChatBot. Aquí, en '
+            'escritorio, el ChatBot se configura y supervisa pero no responde WhatsApp.',
+          ),
+        ),
+      );
+    }
+    final status = _status;
+    if (status == null) {
+      return const Padding(
+        padding: EdgeInsets.all(12),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    Widget permiso({
+      required String titulo,
+      required String detalle,
+      required bool ok,
+      required String accion,
+      required Future<void> Function() onAccion,
+    }) {
+      return ListTile(
+        leading: Icon(
+          ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+          color: ok ? Colors.green.shade600 : Colors.orange.shade700,
+        ),
+        title: Text(titulo),
+        subtitle: Text(detalle),
+        trailing: TextButton(
+          onPressed: () async {
+            await onAccion();
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            await _recargarEstado();
+          },
+          child: Text(accion),
+        ),
+      );
+    }
+
+    return Card(
+      elevation: 0,
+      color: cs.surfaceContainerLow,
+      child: Column(
+        children: [
+          permiso(
+            titulo: '1. Ajustes restringidos (APK instalado a mano)',
+            detalle: 'Android 13-15: Info de la app → menú ⋮ → Permitir ajustes restringidos',
+            ok: status.listenerEnabled,
+            accion: 'Info app',
+            onAccion: () => NativeBridge.instance.openAppDetailsSettings(),
+          ),
+          const Divider(height: 1),
+          permiso(
+            titulo: '2. Acceso a notificaciones',
+            detalle: status.listenerConnected
+                ? 'Conectado · Último evento: ${status.lastEventSummary}'
+                : (status.listenerEnabled
+                    ? 'Permitido. Si no responde, pulsa Reconectar'
+                    : 'Obligatorio para leer y responder WhatsApp'),
+            ok: status.listenerEnabled,
+            accion: status.listenerEnabled ? 'Reconectar' : 'Activar',
+            onAccion: () async {
+              if (status.listenerEnabled) {
+                await NativeBridge.instance.rebindListener();
+              } else {
+                await NativeBridge.instance.openNotificationListenerSettings();
+              }
+            },
+          ),
+          const Divider(height: 1),
+          permiso(
+            titulo: '3. Batería sin restricciones',
+            detalle: status.ignoringBattery
+                ? 'Optimización de batería desactivada'
+                : 'Evita que ${status.manufacturer.isNotEmpty ? status.manufacturer : "Android"} cierre el servicio',
+            ok: status.ignoringBattery,
+            accion: status.ignoringBattery ? 'Revisar' : 'Exentar',
+            onAccion: () => NativeBridge.instance.requestIgnoreBatteryOptimization(),
+          ),
+          const Divider(height: 1),
+          permiso(
+            titulo: '4. Alertas de asesor humano',
+            detalle: status.postNotificationsGranted
+                ? 'Permitido: te avisa cuando un chat pide hablar con una persona'
+                : 'Opcional: notifica cuando el bot se pausa o deriva',
+            ok: status.postNotificationsGranted,
+            accion: status.postNotificationsGranted ? 'Probar' : 'Permitir',
+            onAccion: () async {
+              if (status.postNotificationsGranted) {
+                await NativeBridge.instance.sendTestHandoffNotification();
+              } else {
+                await NativeBridge.instance.requestPostNotificationsPermission();
+              }
+            },
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.health_and_safety_outlined),
+            title: const Text('Estado del servicio'),
+            subtitle: Text(
+              status.listenerConnected
+                  ? 'Escuchando notificaciones de WhatsApp · ${status.model.isEmpty ? status.manufacturer : status.model} (API ${status.sdkInt})'
+                  : 'Servicio a la espera: concede el acceso a notificaciones',
+            ),
+            trailing: IconButton(
+              tooltip: 'Actualizar estado',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _recargarEstado,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _recargarEstado() async {
+    try {
+      final status = await NativeBridge.instance.getSystemStatus();
+      if (mounted) setState(() => _status = status);
+    } catch (_) {}
   }
 }
 

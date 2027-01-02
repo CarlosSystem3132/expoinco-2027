@@ -12,6 +12,8 @@ data class ParsedNotification(
     val incoming: IncomingMessage,
     val replyAction: Notification.Action,
     val remoteInput: RemoteInput,
+    /** RF-55: llegó una foto, audio o documento. El ChatBot NO lo lee; solo avisa y pide el código. */
+    val esArchivo: Boolean = false,
 )
 
 object NotificationParser {
@@ -41,7 +43,7 @@ object NotificationParser {
         val senderName = extracted.second.trim().ifEmpty { chatTitle }
         val messageTimestamp = extracted.third.takeIf { it > 0L } ?: sbn.postTime
 
-        if (messageText.isEmpty() || isNonTextPlaceholder(messageText)) return null
+        if (messageText.isEmpty()) return null
 
         // Filtrar posibles mensajes propios reflejados en la notificación
         if (senderName.equals("Tú", ignoreCase = true) ||
@@ -50,6 +52,10 @@ object NotificationParser {
         ) {
             return null
         }
+
+        // RF-55: los archivos NO se leen; se reportan como evento para avisar al ejecutivo.
+        val esArchivo = isNonTextPlaceholder(messageText)
+        if (!esArchivo && isSystemPlaceholder(messageText)) return null
 
         val incoming = IncomingMessage(
             packageName = pkg,
@@ -65,6 +71,7 @@ object NotificationParser {
             incoming = incoming,
             replyAction = replyPair.first,
             remoteInput = replyPair.second,
+            esArchivo = esArchivo,
         )
     }
 
@@ -173,9 +180,13 @@ object NotificationParser {
     /**
      * Como el usuario trabaja solo con texto plano, ignoramos avisos de multimedia/sistema.
      */
+    /**
+     * RF-55: distingue los avisos de multimedia (foto, audio, documento…) que el ChatBot
+     * debe reportar al ejecutivo SIN leerlos, de los avisos de sistema que se descartan.
+     */
     private fun isNonTextPlaceholder(text: String): Boolean {
         val lower = text.trim().lowercase()
-        val exactIgnored = setOf(
+        val archivos = setOf(
             "foto", "photo", "imagen", "image",
             "video", "vídeo",
             "audio", "mensaje de voz", "voice message",
@@ -183,18 +194,26 @@ object NotificationParser {
             "documento", "document",
             "ubicación", "ubicacion", "location",
             "contacto", "contact",
+        )
+        val cleaned = lower.replace(Regex("^[^\\p{L}\\p{N}]+"), "").trim()
+        if (lower in archivos || cleaned in archivos) return true
+        if (cleaned.startsWith("mensaje de voz (") || cleaned.startsWith("voice message (")) return true
+        if (cleaned.startsWith("audio (") || cleaned.startsWith("video (") || cleaned.startsWith("vídeo (")) return true
+        return false
+    }
+
+    /** Avisos de sistema de WhatsApp que no son mensajes del cliente y se descartan. */
+    private fun isSystemPlaceholder(text: String): Boolean {
+        val lower = text.trim().lowercase()
+        val exactIgnored = setOf(
             "encuesta", "poll",
             "este mensaje fue eliminado", "this message was deleted",
             "eliminaste este mensaje", "you deleted this message",
             "llamada perdida", "missed voice call", "missed video call",
             "videollamada perdida",
         )
-        if (lower in exactIgnored) return true
-        // Ignorar placeholders con emojis de WhatsApp como "📷 Foto", "🎤 Mensaje de voz (0:05)", etc.
         val cleaned = lower.replace(Regex("^[^\\p{L}\\p{N}]+"), "").trim()
-        if (cleaned in exactIgnored) return true
-        if (cleaned.startsWith("mensaje de voz (") || cleaned.startsWith("voice message (")) return true
-        if (cleaned.startsWith("audio (") || cleaned.startsWith("video (") || cleaned.startsWith("vídeo (")) return true
+        if (lower in exactIgnored || cleaned in exactIgnored) return true
         if (lower.startsWith("checking for new messages") || lower.startsWith("buscando mensajes nuevos")) return true
         return false
     }

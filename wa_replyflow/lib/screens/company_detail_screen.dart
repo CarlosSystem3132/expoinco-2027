@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/agente_models.dart';
 import '../models/sales_models.dart';
 import '../models/sync_models.dart';
+import '../services/agente_service.dart';
 import '../services/api_client.dart';
+import '../services/database_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/aviso_sin_conexion.dart';
 
 /// Ficha de empresa del ejecutivo con sus operaciones, generación de documentos
 /// desde plantillas publicadas (RF-21, RF-22), limpiar seguimiento y descarte.
@@ -21,6 +25,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
   String? _error;
   List<DocumentoGenerado> _documentos = const [];
   List<PlantillaItem> _plantillas = const [];
+  bool _preparandoEstrategia = false;
 
   @override
   void initState() {
@@ -34,29 +39,62 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
       _error = null;
     });
     try {
-      final results = await SyncService.instance.runWithAuth(
+      final results = await SyncService.instance.leerConRespaldoLocal(
         (api, token) => Future.wait([
           api.documentosEmpresa(accessToken: token, empresaId: widget.empresa.id),
           api.listarPlantillas(token),
         ]),
       );
+      final documentos = results[0] as List<DocumentoGenerado>;
+      final plantillas = (results[1] as List<PlantillaItem>)
+          .where((p) => p.versionPublicada != null)
+          .toList();
+      // Copia local para consultar la ficha sin conexión (docs/04).
+      await DatabaseService.instance.guardarDocumentosEmpresa(widget.empresa.id, documentos);
+      await DatabaseService.instance.guardarPlantillasPublicadas(plantillas);
       if (!mounted) return;
       setState(() {
-        _documentos = results[0] as List<DocumentoGenerado>;
-        _plantillas = (results[1] as List<PlantillaItem>)
-            .where((p) => p.versionPublicada != null)
-            .toList();
+        _documentos = documentos;
+        _plantillas = plantillas;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.mensaje);
+      await _cargarDeCopiaLocal();
+      if (!mounted) return;
+      if (_documentos.isEmpty && _plantillas.isEmpty) {
+        setState(() => _error = e.mensaje);
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'No se pudieron cargar los documentos.');
+      await _cargarDeCopiaLocal();
+      if (!mounted) return;
+      if (_documentos.isEmpty && _plantillas.isEmpty) {
+        setState(() => _error = 'No se pudieron cargar los documentos.');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  /// Sin conexión: documentos y plantillas desde lo guardado en SQLite.
+  Future<void> _cargarDeCopiaLocal() async {
+    final docs = await DatabaseService.instance.getDocumentosEmpresa(widget.empresa.id);
+    final plantillas = await DatabaseService.instance.getPlantillasPublicadas();
+    if (!mounted) return;
+    setState(() {
+      _documentos = docs;
+      _plantillas = plantillas;
+      _error = null;
+    });
+  }
+
+  /// RNF-06: sin internet no se generan documentos ni se envía nada.
+  bool _bloqueadoSinConexion() {
+    if (!SyncService.instance.sinConexion) return false;
+    _snack('Sin conexión: esta acción requiere internet (RNF-06).');
+    return true;
+  }
+
   Future<void> _generarDocumento() async {
+    if (_bloqueadoSinConexion()) return;
     if (_plantillas.isEmpty) {
       _snack('No hay plantillas publicadas disponibles.');
       return;
@@ -147,6 +185,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
   }
 
   Future<void> _limpiarSeguimiento() async {
+    if (_bloqueadoSinConexion()) return;
     try {
       await SyncService.instance.runWithAuth(
         (api, token) => api.limpiarSeguimiento(
@@ -198,6 +237,45 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
     ctrl.dispose();
   }
 
+  Future<void> _prepararEstrategia() async {
+    if (_bloqueadoSinConexion()) return;
+    setState(() => _preparandoEstrategia = true);
+    try {
+      final r = await AgenteService.instance.prepararEstrategiaEmpresa(widget.empresa.id);
+      _snack(
+        r.acciones.isEmpty
+            ? 'La estrategia base ya estaba preparada: revisa la bandeja del agente.'
+            : 'Estrategia base preparada (${r.acciones.length} acciones). Aplícalas tú desde Agentes IA.',
+      );
+    } on ApiException catch (e) {
+      _snack(e.mensaje);
+    } catch (e) {
+      _snack('No se pudo preparar la estrategia: $e');
+    } finally {
+      if (mounted) setState(() => _preparandoEstrategia = false);
+    }
+  }
+
+  Future<void> _aplicarAccionEmpresa(AccionAgenteItem accion) async {
+    try {
+      if (accion.estado == 'propuesta') {
+        await AgenteService.instance.aprobarAccion(accion);
+      }
+      final actualizada = AgenteService.instance.acciones.firstWhere(
+        (a) => a.id == accion.id,
+        orElse: () => accion,
+      );
+      final r = await AgenteService.instance.ejecutarAccion(actualizada);
+      _snack(r.startsWith('RECORDATORIO|')
+          ? 'Recordatorio preparado: envíalo tú por WhatsApp desde Agentes IA.'
+          : r);
+    } on ApiException catch (e) {
+      _snack(e.mensaje);
+    } catch (e) {
+      _snack('No se pudo aplicar: $e');
+    }
+  }
+
   void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -217,6 +295,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            const AvisoSinConexion(detalle: 'la ficha'),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -274,6 +353,88 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                     subtitle: Text('Total: ${op.total} USD · ${op.stands.length} stand(s)'),
                   ),
                 ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Estrategia del agente',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _preparandoEstrategia ? null : _prepararEstrategia,
+                  icon: _preparandoEstrategia
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: const Text('Preparar estrategia'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Lista base sin IA (RF-58). Cada acción la aplicas tú manualmente.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            ListenableBuilder(
+              listenable: AgenteService.instance,
+              builder: (context, _) {
+                final acciones = AgenteService.instance.acciones
+                    .where((a) =>
+                        a.codigoReferencia == widget.empresa.id &&
+                        (a.estado == 'propuesta' || a.estado == 'aprobada'))
+                    .toList();
+                if (acciones.isEmpty) {
+                  return const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Sin acciones pendientes del agente para esta empresa.'),
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final accion in acciones)
+                      Card(
+                        margin: const EdgeInsets.only(top: 8),
+                        child: ListTile(
+                          leading: const Icon(Icons.auto_awesome_outlined),
+                          title: Text(etiquetaTipoAccion(accion.tipo)),
+                          subtitle: Text(
+                            '${accion.motivo}${accion.motivo.isEmpty ? '' : ' · '}${etiquetaEstadoAccion(accion.estado)}',
+                          ),
+                          trailing: Wrap(
+                            spacing: 4,
+                            children: [
+                              if (!accion.esInformativa)
+                                FilledButton.tonal(
+                                  onPressed: () => _aplicarAccionEmpresa(accion),
+                                  child: const Text('Aplicar'),
+                                ),
+                              IconButton(
+                                tooltip: 'Descartar',
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: () async {
+                                  try {
+                                    await AgenteService.instance.descartarAccion(accion);
+                                    _snack('Acción descartada.');
+                                  } catch (e) {
+                                    _snack('No se pudo descartar: $e');
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
             const SizedBox(height: 16),
             Row(
               children: [

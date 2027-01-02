@@ -59,6 +59,7 @@ async def saldo_de_operacion(db: AsyncSession, *, operacion: Operacion, evento: 
     pagado = await total_pagado(db, operacion_id=operacion.id)
     saldo = (Decimal(operacion.total) - pagado).quantize(Decimal("0.01"))
     limite = await fecha_limite_saldo(db, evento=evento)
+    compromiso = getattr(operacion, "fecha_compromiso_saldo", None)
     return {
         "total": Decimal(operacion.total),
         "pagado": pagado,
@@ -66,6 +67,8 @@ async def saldo_de_operacion(db: AsyncSession, *, operacion: Operacion, evento: 
         "fecha_limite_saldo": limite.isoformat() if limite else None,
         "saldo_vencido": bool(limite and saldo > 0 and ahora().date() > limite),
         "pagos_validos": len(await pagos_validos(db, operacion_id=operacion.id)),
+        "fecha_compromiso_saldo": compromiso.isoformat() if compromiso else None,
+        "compromiso_vencido": bool(compromiso and saldo > 0 and ahora().date() > compromiso),
     }
 
 

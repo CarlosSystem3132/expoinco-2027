@@ -14,9 +14,12 @@ class LineaDocumento(BaseModel):
 
 
 class PeticionGenerarDocumento(BaseModel):
-    """Generar, previsualizar o emitir un documento desde una plantilla publicada."""
+    """Generar, previsualizar o emitir un documento desde una plantilla publicada.
 
-    plantilla_version_id: uuid.UUID
+    `plantilla_version_id` es opcional solo para el documento de detalle de la
+    negociación, que no usa plantilla (petición del propietario)."""
+
+    plantilla_version_id: uuid.UUID | None = None
     empresa_id: uuid.UUID
     operacion_id: uuid.UUID | None = None
     #: Stands del documento si no hay operación (uno o varios, `stands[]`).

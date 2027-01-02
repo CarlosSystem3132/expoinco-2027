@@ -85,4 +85,39 @@ object HandoffNotifier {
             manager.notify(notificationId, notification)
         }
     }
+
+    /** Aviso genérico del ChatBot EXPOINCO (archivo recibido, sin respuesta, derivación…). */
+    fun showAviso(
+        context: Context,
+        titulo: String,
+        detalle: String,
+        chatKey: String,
+    ) {
+        ensureChannel(context)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationId = (chatKey.hashCode() and 0x7FFFFFFF) % 100000 + 4000
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = android.app.Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(titulo)
+            .setContentText(detalle.take(120))
+            .setStyle(android.app.Notification.BigTextStyle().bigText(detalle))
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .build()
+
+        runCatching {
+            manager.notify(notificationId, notification)
+        }
+    }
 }

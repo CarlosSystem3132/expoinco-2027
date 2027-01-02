@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     relay_url: str = ""
     relay_secreto: str = ""
 
+    # Alternativa gratuita al relay de Hostinger (docs/20): API HTTPS de Resend.
+    # Si hay relay_url, el relay tiene prioridad; si no, y hay resend_api_key, se usa
+    # Resend (plan gratuito: 100 correos/día). Ninguno de los dos va al repositorio.
+    resend_api_key: str = ""
+    resend_remitente: str = ""
+
     clave_maestra_ia: str = ""
 
     # Observabilidad opcional y sin datos personales (RNF-05)

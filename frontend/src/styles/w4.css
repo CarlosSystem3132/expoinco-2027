@@ -73,6 +73,9 @@
 }
 
 /* --- Modal del formulario de reserva --- */
+/* Corrección del propietario: el formulario flotante se desbordaba de la pantalla.
+   Ahora el fondo hace scroll si hace falta, el modal usa dvh (descuenta la barra del
+   navegador y el teclado en celulares) y nada se sale por los costados. */
 .w4-modal-fondo {
   position: fixed;
   inset: 0;
@@ -82,17 +85,29 @@
   align-items: center;
   justify-content: center;
   padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .w4-modal {
+  box-sizing: border-box;
   background: #17140f;
   color: #f3efe6;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 14px;
-  max-width: 560px;
-  width: 100%;
-  max-height: 90vh;
+  width: min(560px, 100%);
+  max-width: 100%;
+  max-height: 90vh; /* respaldo para navegadores sin dvh */
+  max-height: min(90dvh, 100%); /* en celulares descuenta la barra y el teclado */
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 22px;
+}
+.w4-modal *,
+.w4-wa-form *,
+.w4-chat-panel * {
+  box-sizing: border-box;
 }
 .w4-modal h3 {
   margin: 0 0 6px;
@@ -109,10 +124,14 @@
   gap: 4px;
   margin-bottom: 10px;
   font-size: 0.86rem;
+  min-width: 0; /* sin esto, la rejilla no puede encoger y los inputs desbordan */
 }
 .w4-campo input,
 .w4-campo select,
 .w4-campo textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   background: #0f0d0a;
   color: #f3efe6;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -122,19 +141,54 @@
 }
 .w4-rejilla-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 @media (max-width: 560px) {
   .w4-rejilla-2 {
     grid-template-columns: 1fr;
   }
+  .w4-modal {
+    padding: 16px;
+  }
+  .w4-modal-fondo {
+    padding: 10px;
+  }
 }
 .w4-modal-acciones {
   display: flex;
+  flex-wrap: wrap; /* los botones largos ya no se salen por el costado */
   gap: 10px;
   justify-content: flex-end;
   margin-top: 14px;
+}
+.w4-modal-acciones .btn,
+.w4-modal-acciones .btn-filter-stand {
+  flex: 1 1 200px;
+  min-width: 0;
+  justify-content: center;
+  text-align: center;
+  white-space: normal;
+}
+@media (max-width: 480px) {
+  .w4-modal-acciones {
+    flex-direction: column;
+  }
+  .w4-modal-acciones .btn,
+  .w4-modal-acciones .btn-filter-stand {
+    width: 100%;
+  }
+}
+.w4-turnstile {
+  max-width: 100%;
+  overflow: hidden;
+}
+@media (max-width: 400px) {
+  /* el widget anti-bot mide 300 px fijos: se escala para que quepa */
+  .w4-turnstile {
+    transform: scale(0.85);
+    transform-origin: left top;
+  }
 }
 .w4-resultado-codigo {
   font-family: 'JetBrains Mono', monospace;
@@ -144,18 +198,35 @@
 }
 
 /* --- Botón flotante de WhatsApp con formulario --- */
+/* Corrección del propietario: el formulario se desbordaba de la pantalla porque no
+   tenía alto máximo ni scroll interno. Ahora siempre cabe y se desplaza por dentro. */
 .w4-wa-form {
   position: fixed;
   right: 22px;
   bottom: 96px;
   z-index: 55;
+  box-sizing: border-box;
   background: #17140f;
   color: #f3efe6;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 14px;
-  width: min(340px, calc(100vw - 44px));
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100vh - 116px);
+  max-height: calc(100dvh - 116px); /* en celulares descuenta barra y teclado */
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 18px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+@media (max-width: 480px) {
+  .w4-wa-form {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: 84px;
+  }
 }
 .w4-wa-form h4 {
   margin: 0 0 4px;
@@ -181,18 +252,28 @@
   left: 22px;
   bottom: 84px;
   z-index: 55;
+  box-sizing: border-box;
   background: #17140f;
   color: #f3efe6;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 14px;
-  width: min(360px, calc(100vw - 44px));
+  width: min(360px, calc(100vw - 32px));
   height: min(480px, calc(100vh - 120px));
+  height: min(480px, calc(100dvh - 120px)); /* en celulares descuenta barra y teclado */
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
+@media (max-width: 480px) {
+  .w4-chat-panel {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
 .w4-chat-cabecera {
+  flex: 0 0 auto;
   padding: 12px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
@@ -201,8 +282,11 @@
   font-weight: 700;
 }
 .w4-chat-mensajes {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0; /* sin esto, el formulario del chat empuja y corta la entrada */
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -225,10 +309,13 @@
   align-self: flex-end;
 }
 .w4-chat-faq {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 14px 8px;
+  max-height: 96px;
+  overflow-y: auto;
 }
 .w4-chat-faq button {
   background: none;
@@ -240,10 +327,15 @@
   cursor: pointer;
 }
 .w4-chat-entrada {
+  flex: 0 0 auto;
   display: flex;
   gap: 8px;
   padding: 10px 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.w4-chat-entrada input {
+  min-width: 0;
+  box-sizing: border-box;
 }
 .w4-chat-entrada input {
   flex: 1;
@@ -254,6 +346,11 @@
   padding: 8px 10px;
 }
 .w4-chat-form {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 46%; /* si no cabe, el formulario hace scroll y la entrada sigue visible */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding: 10px 14px;
   font-size: 0.82rem;

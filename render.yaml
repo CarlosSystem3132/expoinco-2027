@@ -37,6 +37,11 @@ services:
         sync: false
       - key: RELAY_SECRETO
         sync: false
+      # Alternativa gratuita al relay (docs/20): API HTTPS de Resend, 100 correos/día.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_REMITENTE
+        sync: false
       - key: ZONA_HORARIA
         value: America/La_Paz
       # Observabilidad opcional. Sin datos personales (RNF-05). Vacío = desactivada.

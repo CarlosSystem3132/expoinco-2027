@@ -3,9 +3,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/bot_models.dart';
 import '../services/database_service.dart';
+import 'rule_editor_screen.dart';
 
 class LogsScreen extends StatefulWidget {
-  const LogsScreen({super.key});
+  /// Filtro con el que abre la pantalla ('all', 'replied', 'ignored'…).
+  final String filtroInicial;
+
+  const LogsScreen({super.key, this.filtroInicial = 'all'});
 
   @override
   State<LogsScreen> createState() => _LogsScreenState();
@@ -20,6 +24,7 @@ class _LogsScreenState extends State<LogsScreen> {
   @override
   void initState() {
     super.initState();
+    _filter = widget.filtroInicial;
     _load();
   }
 
@@ -189,7 +194,7 @@ class _LogsScreenState extends State<LogsScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    '← ${log.incomingText}',
+                                    '← ${log.senderName.isEmpty ? log.chatName : log.senderName}: ${log.incomingText}',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 13),
@@ -203,14 +208,33 @@ class _LogsScreenState extends State<LogsScreen> {
                                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                                     ),
                                   ],
-                                  const SizedBox(height: 6),
-                                  Row(
+                                  const SizedBox(height: 4),
+                                  // Quién respondió y con qué (petición del propietario:
+                                  // en los logs debe verse quién y qué respondió el ChatBot).
+                                  Text(
+                                    _quienRespondio(log),
+                                    style: TextStyle(fontSize: 11.5, color: cs.primary, fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 4,
+                                    runSpacing: 0,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
                                       Text(
-                                        '$timeStr${log.ruleName != null ? " • ${log.ruleName}" : ""}',
+                                        timeStr,
                                         style: TextStyle(fontSize: 11, color: cs.outline),
                                       ),
-                                      const Spacer(),
+                                      // Agregar respuesta a un mensaje recibido (petición del
+                                      // propietario): crea una regla con el mensaje ya cargado.
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        ),
+                                        onPressed: () => _crearRespuestaDesde(log),
+                                        child: const Text('Crear respuesta', style: TextStyle(fontSize: 11)),
+                                      ),
                                       TextButton(
                                         style: TextButton.styleFrom(
                                           visualDensity: VisualDensity.compact,
@@ -244,5 +268,53 @@ class _LogsScreenState extends State<LogsScreen> {
         ),
       ],
     );
+  }
+
+  /// Describe quién respondió este mensaje: el ChatBot con una regla, el flujo
+  /// EXPOINCO, una simulación, o nadie (ignorado / enviado por ti).
+  String _quienRespondio(ReplyLogItem log) {
+    final regla = log.ruleName ?? '';
+    if (log.status == 'replied_flow') {
+      return 'Respondió: ChatBot EXPOINCO (${regla.replaceFirst('ChatBot EXPOINCO · ', '').isEmpty ? 'flujo oficial' : regla.replaceFirst('ChatBot EXPOINCO · ', '')})';
+    }
+    if (log.status == 'replied') {
+      return 'Respondió: ChatBot · regla «${regla.isEmpty ? 'sin nombre' : regla}»'
+          '${log.matchType != null ? ' (${matchTypeLabel(log.matchType!)})' : ''}';
+    }
+    if (log.status == 'simulated') {
+      return 'Simulación del simulador${regla.isEmpty ? '' : ' · $regla'} (no se envió)';
+    }
+    if (log.status == 'ignored_no_match') {
+      return 'No respondió: ninguna regla coincidió — crea una respuesta con el botón de abajo';
+    }
+    if (log.status == 'ignored_paused') {
+      return 'No respondió: chat en pausa (derivado a un humano)';
+    }
+    if (log.status == 'error_send_failed') {
+      return 'Falló el envío de la respuesta${regla.isEmpty ? '' : ' · $regla'}';
+    }
+    if (log.status.startsWith('ignored')) {
+      return 'No respondió: ${statusLabel(log.status).toLowerCase()}';
+    }
+    return regla.isEmpty ? '' : 'Respondió: $regla';
+  }
+
+  /// Abre el editor de reglas con el mensaje recibido ya cargado como patrón,
+  /// para agregarle una respuesta en un toque (petición del propietario).
+  Future<void> _crearRespuestaDesde(ReplyLogItem log) async {
+    final creada = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => RuleEditorScreen(
+          patronInicial: log.incomingText,
+          nombreSugerido: 'Respuesta a «${log.incomingText.length > 30 ? '${log.incomingText.substring(0, 30)}…' : log.incomingText}»',
+        ),
+      ),
+    );
+    if (creada == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Respuesta creada: el ChatBot ya la usará.')),
+      );
+      _load();
+    }
   }
 }

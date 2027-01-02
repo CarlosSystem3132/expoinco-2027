@@ -25,6 +25,16 @@ async def promociones_publicas(db: DBSesion, evento: EventoActivo):
     return [_respuesta(p, vigente=True) for p in promociones]
 
 
+@router.get("/descuento-permitido")
+async def descuento_permitido(db: DBSesion, usuario: AdminOEjecutivo):
+    """Porcentaje máximo de descuento que el Admin permite a los ejecutivos (docs/07).
+
+    La app lo muestra en el formulario de negociación para que el ejecutivo sepa
+    cuánto puede ofrecer sin pedir ampliación."""
+    maximo = await service.descuento_maximo_permitido(db)
+    return {"descuento_max_pct": str(maximo)}
+
+
 @router.get("/promociones", response_model=list[schemas.RespuestaPromocion])
 async def listar_promociones(db: DBSesion, usuario: AdminOEjecutivo, evento: EventoActivo):
     promociones = await service.listar_promociones(db, evento_id=evento.id)

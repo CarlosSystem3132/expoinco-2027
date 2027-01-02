@@ -475,6 +475,12 @@ async def generar_documento(
 
     actor=None cuando lo genera el sistema, por ejemplo la constancia de una reserva web
     (docs/05 §1.6)."""
+    if datos.plantilla_version_id is None:
+        raise APIError(
+            "plantilla_requerida",
+            "Elija la versión publicada de la plantilla para generar el documento.",
+            422,
+        )
     version = await db.get(PlantillaVersion, datos.plantilla_version_id)
     if version is None:
         raise error_no_encontrado("Versión de plantilla")
@@ -532,6 +538,12 @@ async def previsualizar_documento(
     db: AsyncSession, *, datos: PeticionGenerarDocumento, actor: Usuario, evento: Evento
 ) -> bytes:
     """Vista previa en PDF sin registrar nada. El Admin puede previsualizar borradores."""
+    if datos.plantilla_version_id is None:
+        raise APIError(
+            "plantilla_requerida",
+            "Elija la versión publicada de la plantilla para generar el documento.",
+            422,
+        )
     version = await db.get(PlantillaVersion, datos.plantilla_version_id)
     if version is None:
         raise error_no_encontrado("Versión de plantilla")
@@ -607,3 +619,171 @@ async def resolver_enlace(db: AsyncSession, *, token: str):
     if vence <= datetime.now(UTC):
         raise APIError("enlace_vencido", "El enlace temporal ya venció.", 410)
     return enlace
+
+
+async def generar_documento_negociacion(
+    db: AsyncSession, *, operacion_id: uuid.UUID, actor: Usuario, evento: Evento
+) -> tuple[Documento, bytes]:
+    """Documento con el detalle de la negociación (petición del propietario).
+
+    Una hoja con empresa, contacto, stands y paquete, subtotal, descuento, total,
+    forma de pago, primera cuota pactada, fecha comprometida del saldo y validez.
+    No usa plantilla publicada: es el resumen de trabajo de la negociación, con el
+    mismo membrete corporativo. Queda registrado y puede compartirse como los demás.
+    """
+    from types import SimpleNamespace
+
+    operacion = await db.scalar(
+        select(Operacion)
+        .options(selectinload(Operacion.stands))
+        .where(Operacion.id == operacion_id)
+    )
+    if operacion is None:
+        raise error_no_encontrado("Operación")
+    empresa = await db.scalar(
+        select(Empresa)
+        .options(selectinload(Empresa.contactos))
+        .where(Empresa.id == operacion.empresa_id)
+    )
+    if empresa is None:
+        raise error_no_encontrado("Empresa")
+    if actor.rol != Rol.ADMIN and empresa.propietario_id != actor.id:
+        raise error_prohibido("Esta empresa pertenece a otro ejecutivo.")
+    if operacion.fase.value in ("cancelada", "vencida"):
+        raise APIError(
+            "operacion_cerrada",
+            "La negociación está cerrada: el documento solo se genera para operaciones activas.",
+            409,
+        )
+
+    datos = PeticionGenerarDocumento(
+        plantilla_version_id=None, empresa_id=empresa.id, operacion_id=operacion.id
+    )
+    # `_construir_contexto` solo lee el asunto de la versión de plantilla: aquí no
+    # hay plantilla publicada porque es el resumen de trabajo de la negociación.
+    version_ficticia = SimpleNamespace(asunto="Detalle de negociación")
+    contexto = await _construir_contexto(
+        db,
+        datos=datos,
+        plantilla_version=version_ficticia,  # type: ignore[arg-type]
+        actor=actor,
+        evento=evento,
+    )
+
+    # Datos propios de la negociación.
+    from zoneinfo import ZoneInfo
+
+    from app.core.config import get_settings
+    from app.modules.reservations.pagos_service import fecha_limite_saldo, total_pagado
+
+    zona = ZoneInfo(get_settings().zona_horaria)
+    pagado = await total_pagado(db, operacion_id=operacion.id)
+    saldo = (Decimal(operacion.total) - pagado).quantize(Decimal("0.01"))
+    limite = await fecha_limite_saldo(db, evento=evento)
+
+    def _fecha_corta(valor) -> str:
+        if valor is None:
+            return ""
+        if hasattr(valor, "astimezone"):
+            valor = valor.astimezone(zona)
+        return f"{valor.day:02d}/{valor.month:02d}/{valor.year}"
+
+    lineas_html = []
+    for linea in contexto.get("stands", []):
+        lineas_html.append(
+            "<tr>"
+            f"<td>{linea.get('codigo', '')}</td>"
+            f"<td>{linea.get('sector', '')}</td>"
+            f"<td>{linea.get('paquete', '')}</td>"
+            "<td style='text-align:right'>$ "
+            f"{_fmt_dinero(Decimal(str(linea.get('precio', '0'))))}</td>"
+            "</tr>"
+        )
+    forma = (
+        "Contado" if operacion.forma_pago == "contado"
+        else "2 cuotas (primera cuota mínima del 50 %)"
+        if operacion.forma_pago == "2_cuotas"
+        else "Por definir"
+    )
+    filas_pago = [f"<tr><td>Forma de pago</td><td>{forma}</td></tr>"]
+    if operacion.monto_primera_cuota is not None:
+        filas_pago.append(
+            "<tr><td>Primera cuota pactada</td>"
+            f"<td>$ {_fmt_dinero(Decimal(operacion.monto_primera_cuota))} USD</td></tr>"
+        )
+    if operacion.fecha_compromiso_saldo is not None:
+        filas_pago.append(
+            "<tr><td>Fecha comprometida de la segunda cuota</td>"
+            f"<td>{_fecha_corta(operacion.fecha_compromiso_saldo)}</td></tr>"
+        )
+    filas_pago.append(f"<tr><td>Pagado a la fecha</td><td>$ {_fmt_dinero(pagado)} USD</td></tr>")
+    filas_pago.append(
+        f"<tr><td>Saldo</td><td>$ {_fmt_dinero(max(saldo, Decimal('0')))} USD</td></tr>"
+    )
+    if limite:
+        filas_pago.append(
+            f"<tr><td>Fecha tope del saldo</td><td>{_fecha_corta(limite)}</td></tr>"
+        )
+    vence = (
+        _fecha_corta(operacion.vence_en) if operacion.vence_en else "Sin vencimiento"
+    )
+    descuento = Decimal(operacion.descuento_pct or 0)
+    cuerpo_html = (
+        f"<p>Detalle de la negociación <strong>{operacion.codigo}</strong> iniciada con "
+        f"<strong>{contexto['empresa']['razon_social']}</strong> para "
+        f"<strong>{contexto['evento']['nombre']}</strong> ({contexto['evento']['fecha_larga']}), "
+        f"en {contexto['evento']['lugar']}.</p>"
+        "<p><strong>Stands comprometidos</strong></p>"
+        "<table style='width:100%;border-collapse:collapse' border='1' cellpadding='4'>"
+        "<tr><th>Stand</th><th>Zona</th><th>Paquete</th>"
+        "<th style='text-align:right'>Precio</th></tr>"
+        + "".join(lineas_html)
+        + "</table>"
+        "<p><strong>Totales</strong></p>"
+        "<table style='width:100%;border-collapse:collapse' border='1' cellpadding='4'>"
+        "<tr><td>Subtotal</td><td style='text-align:right'>$ "
+        f"{_fmt_dinero(Decimal(operacion.subtotal))} USD</td></tr>"
+        "<tr><td>Descuento permitido aplicado</td>"
+        f"<td style='text-align:right'>{descuento} %</td></tr>"
+        "<tr><td><strong>Total</strong></td><td style='text-align:right'><strong>$ "
+        f"{_fmt_dinero(Decimal(operacion.total))} USD</strong></td></tr>"
+        "</table>"
+        "<p><strong>Condiciones de pago</strong></p>"
+        "<table style='width:100%;border-collapse:collapse' border='1' cellpadding='4'>"
+        + "".join(filas_pago)
+        + "</table>"
+        f"<p>Validez de esta negociación: <strong>{vence}</strong>. "
+        "Los precios quedan congelados hasta esa fecha. Vencido el plazo sin registro de pago, "
+        "los stands vuelven a estar disponibles.</p>"
+        + (f"<p>{contexto['condiciones']['pago']}</p>" if contexto["condiciones"]["pago"] else "")
+    )
+    contexto["cuerpo_html"] = cuerpo_html
+    contexto["asunto"] = f"Detalle de negociación {operacion.codigo}"
+    contexto["titulo"] = "EXPOINCO - Detalle de negociación"
+
+    html = renderizar_html("membrete.html.j2", contexto)
+    pdf = html_a_pdf_una_hoja(html)
+    nombre = f"NEG-{operacion.codigo}.pdf"
+    archivo = await guardar_archivo(db, nombre=nombre, mime="application/pdf", contenido=pdf)
+    documento = Documento(
+        evento_id=evento.id,
+        empresa_id=empresa.id,
+        operacion_id=operacion.id,
+        plantilla_version_id=None,
+        archivo_id=archivo.id,
+        datos=_contexto_serializable(contexto),
+        generado_por=actor.id,
+    )
+    await repository.crear_documento(db, documento)
+    await db.flush()
+    auditoria.anotar(
+        db,
+        actor=actor,
+        accion="generar_documento_negociacion",
+        entidad="documento",
+        entidad_id=documento.id,
+        despues={"archivo": nombre, "operacion": operacion.codigo},
+        evento_id=evento.id,
+    )
+    await db.commit()
+    return documento, pdf

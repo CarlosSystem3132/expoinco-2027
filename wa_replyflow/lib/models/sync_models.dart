@@ -285,6 +285,13 @@ class PlanoStandSync {
         sector: (json['sector'] ?? '').toString(),
         estadoWeb: (json['estado_web'] ?? '').toString(),
       );
+
+  factory PlanoStandSync.fromMap(Map<String, Object?> map) => PlanoStandSync(
+        id: (map['id'] ?? '').toString(),
+        codigo: (map['codigo'] ?? '').toString(),
+        sector: (map['sector'] ?? '').toString(),
+        estadoWeb: (map['estado_web'] ?? '').toString(),
+      );
 }
 
 /// Paquete oficial sincronizado desde `/v1/sync`.
@@ -432,4 +439,59 @@ class SyncPayload {
       conocimiento: parseList('conocimiento', ConocimientoSync.fromJson),
     );
   }
+}
+
+/// Perfil propio del ejecutivo (`GET/PATCH /v1/perfil`, docs/03 «Mi perfil»).
+/// Correo, rol y WhatsApp son de solo lectura; el resto es editable.
+class PerfilEjecutivo {
+  const PerfilEjecutivo({
+    required this.id,
+    required this.correo,
+    required this.rol,
+    required this.whatsapp,
+    this.nombre,
+    this.apellido,
+    this.ci,
+    this.direccion,
+    this.experiencia,
+    this.metaMonto,
+    this.metaVentas,
+    this.ultimaConexion,
+  });
+
+  final String id;
+  final String correo;
+  final String rol;
+  final String whatsapp;
+  final String? nombre;
+  final String? apellido;
+  final String? ci;
+  final String? direccion;
+  final String? experiencia;
+  final String? metaMonto;
+  final int? metaVentas;
+  final String? ultimaConexion;
+
+  String get nombreCompleto {
+    final partes = [nombre?.trim(), apellido?.trim()]
+        .where((x) => x != null && x.isNotEmpty)
+        .cast<String>()
+        .toList();
+    return partes.isEmpty ? correo : partes.join(' ');
+  }
+
+  factory PerfilEjecutivo.fromJson(Map<String, dynamic> json) => PerfilEjecutivo(
+        id: (json['id'] ?? '').toString(),
+        correo: (json['correo'] ?? '').toString(),
+        rol: (json['rol'] ?? '').toString(),
+        whatsapp: (json['whatsapp'] ?? '').toString(),
+        nombre: json['nombre'] as String?,
+        apellido: json['apellido'] as String?,
+        ci: json['ci'] as String?,
+        direccion: json['direccion'] as String?,
+        experiencia: json['experiencia'] as String?,
+        metaMonto: json['meta_monto']?.toString(),
+        metaVentas: (json['meta_ventas'] as num?)?.toInt(),
+        ultimaConexion: json['ultima_conexion']?.toString(),
+      );
 }

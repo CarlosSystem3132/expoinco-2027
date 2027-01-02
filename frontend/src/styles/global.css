@@ -1913,6 +1913,24 @@ nav a:hover:after {
     background: #0e1015;
 }
 
+/* Entre 961 y 1160 px la navegación de escritorio completa desbordaba el ancho
+   de la página (~10 px a 1024): se compacta antes de saltar al menú móvil. */
+@media (min-width: 961px) and (max-width: 1160px) {
+    .navlinks-desktop {
+        gap: 14px;
+    }
+
+    nav a {
+        font-size: 0.74rem;
+        letter-spacing: 0.03em;
+    }
+
+    .nav-cta {
+        padding: 8px 14px;
+        font-size: 0.74rem;
+    }
+}
+
 @media (width<=960px) {
     .navlinks-desktop nav {
         display: none;
@@ -3258,16 +3276,16 @@ nav a:hover:after {
 }
 
 .companies-grid {
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     align-items: stretch;
-    gap: 16px;
+    gap: 14px;
     display: grid;
 }
 
 @media (width<=1200px) {
     .companies-grid {
-        grid-template-columns: repeat(3, 1fr);
-        gap: 14px;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 12px;
     }
 }
 
@@ -3430,6 +3448,7 @@ nav a:hover:after {
     font-size: 1rem;
     line-height: 1.15;
     transition: color 0.2s;
+    overflow-wrap: anywhere;
 }
 
 .company-card:hover .company-acronym {
@@ -3442,6 +3461,7 @@ nav a:hover:after {
     font-size: 0.74rem;
     font-weight: 600;
     line-height: 1.35;
+    overflow-wrap: anywhere;
 }
 
 .company-email {

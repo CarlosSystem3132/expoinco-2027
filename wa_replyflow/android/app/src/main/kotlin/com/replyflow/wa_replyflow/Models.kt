@@ -25,7 +25,9 @@ object StateTokens {
 
 object LogStatus {
     const val REPLIED = "replied"
+    const val REPLIED_FLOW = "replied_flow"
     const val SIMULATED = "simulated"
+    const val FLOW_AVISO = "flow_aviso"
     const val IGNORED_DISABLED = "ignored_disabled"
     const val IGNORED_APP = "ignored_app"
     const val IGNORED_SCOPE = "ignored_scope"

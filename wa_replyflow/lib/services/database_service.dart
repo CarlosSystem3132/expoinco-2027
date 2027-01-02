@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../models/agente_models.dart';
 import '../models/bot_models.dart';
+import '../models/sales_models.dart';
+import '../models/chatbot_models.dart';
 import '../models/sync_models.dart';
 
 /// Servicio SQLite compartido con el servicio nativo Kotlin (`replyflow.db` en modo WAL).
@@ -12,9 +17,33 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   static const String dbName = 'replyflow.db';
-  static const int dbVersion = 2;
+  // v5 (sin conexión, docs/04): copia local completa — detalle de stands, plantillas
+  // publicadas y documentos generados. Debe coincidir con `ReplyFlowDatabase.DB_VERSION`.
+  static const int dbVersion = 5;
 
   Database? _db;
+  static bool _fabricaInicializada = false;
+
+  /// En escritorio Windows/Linux no existe el sqflite móvil: se usa SQLite vía FFI
+  /// (A5, RF-24). La base vive en `%APPDATA%/EXPOINCO/datos` en Windows.
+  static Future<void> inicializarFabrica() async {
+    if (_fabricaInicializada || kIsWeb) return;
+    _fabricaInicializada = true;
+    if (Platform.isWindows || Platform.isLinux) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      try {
+        final base = Platform.isWindows
+            ? (Platform.environment['APPDATA'] ?? Directory.systemTemp.path)
+            : (Platform.environment['HOME'] ?? Directory.systemTemp.path);
+        final dir = Directory(p.join(base, 'EXPOINCO', 'datos'));
+        if (!await dir.exists()) await dir.create(recursive: true);
+        await databaseFactory.setDatabasesPath(dir.path);
+      } catch (_) {
+        // Si no se puede fijar la ruta, sqflite_common_ffi usa la suya por defecto.
+      }
+    }
+  }
 
   Future<Database> get database async {
     if (_db != null && _db!.isOpen) return _db!;
@@ -240,6 +269,108 @@ class DatabaseService {
 
     await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_empresas_nombre ON sync_empresas (razon_social COLLATE NOCASE);');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_operaciones_empresa ON sync_operaciones (empresa_id);');
+
+    // Tablas A3 ChatBot (compartidas con el motor Kotlin; mismo DDL).
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_chatbot_contexto (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL,
+        actualizado_en TEXT
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS conversaciones_pendientes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa_id TEXT NOT NULL,
+        direccion TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        fecha TEXT NOT NULL,
+        respondido_por TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS chatbot_acciones_pendientes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tipo TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS mis_conocimientos (
+        id TEXT PRIMARY KEY,
+        titulo TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        activo INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL
+      );
+    ''');
+
+    // Tablas A4 Agente de IA (las claves nunca se guardan aquí: van al almacén seguro).
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ia_proveedores (
+        proveedor TEXT PRIMARY KEY,
+        modelo TEXT NOT NULL,
+        prioridad INTEGER NOT NULL DEFAULT 1,
+        activo INTEGER NOT NULL DEFAULT 1
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS acciones_agente_cache (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL,
+        codigo_referencia TEXT,
+        estado TEXT NOT NULL,
+        contenido_json TEXT NOT NULL DEFAULT '{}',
+        creado_en TEXT
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS agente_planes (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'pendiente',
+        fecha TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL
+      );
+    ''');
+
+    // v5: copias locales para trabajar sin conexión (docs/04 «SQLite en la app»).
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_stands (
+        id TEXT PRIMARY KEY,
+        codigo TEXT NOT NULL,
+        numero INTEGER,
+        sector TEXT NOT NULL,
+        area_m2 TEXT NOT NULL,
+        precio_base TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        habilitado INTEGER NOT NULL DEFAULT 1,
+        actualizado_en TEXT
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_plantillas (
+        id TEXT PRIMARY KEY,
+        codigo TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        version_publicada TEXT,
+        actualizado_en TEXT
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_documentos (
+        id TEXT PRIMARY KEY,
+        empresa_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        creado_en TEXT,
+        actualizado_en TEXT
+      );
+    ''');
   }
 
   // -------------------- SETTINGS --------------------
@@ -745,6 +876,12 @@ class DatabaseService {
     return items;
   }
 
+  Future<List<PlanoStandSync>> getPlanoSync() async {
+    final db = await database;
+    final rows = await db.query('sync_plano', orderBy: 'codigo ASC');
+    return rows.map(PlanoStandSync.fromMap).toList();
+  }
+
   Future<List<OperacionSync>> getOperaciones() async {
     final db = await database;
     final rows = await db.query(
@@ -752,5 +889,425 @@ class DatabaseService {
       orderBy: 'actualizado_en DESC',
     );
     return rows.map(OperacionSync.fromMap).toList();
+  }
+
+  // -------------------- A3 CHATBOT (RF-24, RF-25, RF-52 a RF-55) --------------------
+
+  /// Guarda el contexto oficial del ChatBot tal como lo devolvió `/v1/chatbot/contexto`.
+  Future<void> guardarContextoChatbot(String jsonCrudo) async {
+    final db = await database;
+    await db.insert(
+      'sync_chatbot_contexto',
+      {
+        'clave': 'contexto',
+        'valor': jsonCrudo,
+        'actualizado_en': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Contexto guardado y su fecha (ISO UTC), o null si nunca se sincronizó.
+  Future<({ContextoChatbot contexto, String? actualizadoEn})?> getContextoChatbot() async {
+    final db = await database;
+    final rows = await db.query(
+      'sync_chatbot_contexto',
+      where: 'clave = ?',
+      whereArgs: ['contexto'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    try {
+      final decoded = jsonDecode((rows.first['valor'] ?? '{}').toString());
+      if (decoded is! Map) return null;
+      return (
+        contexto: ContextoChatbot.fromJson(Map<String, dynamic>.from(decoded)),
+        actualizadoEn: rows.first['actualizado_en']?.toString(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Encola un mensaje de empresa registrada para subirlo a `/v1/conversaciones`.
+  Future<int> insertarConversacionPendiente(ConversacionPendiente item) async {
+    final db = await database;
+    return db.insert('conversaciones_pendientes', item.toMap(includeId: false));
+  }
+
+  Future<List<ConversacionPendiente>> getConversacionesPendientes({int limit = 200}) async {
+    final db = await database;
+    final rows = await db.query('conversaciones_pendientes', orderBy: 'id ASC', limit: limit);
+    return rows.map(ConversacionPendiente.fromMap).toList();
+  }
+
+  Future<int> contarConversacionesPendientes() async {
+    final db = await database;
+    final r = await db.rawQuery('SELECT COUNT(*) FROM conversaciones_pendientes');
+    return r.isEmpty ? 0 : ((r.first.values.first as num?)?.toInt() ?? 0);
+  }
+
+  Future<void> eliminarConversacionesPendientes(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final db = await database;
+    final marcas = List.filled(ids.length, '?').join(',');
+    await db.delete('conversaciones_pendientes', where: 'id IN ($marcas)', whereArgs: ids);
+  }
+
+  /// Acciones del ChatBot que la API no recibió (p. ej. una derivación sin conexión).
+  Future<List<({int id, String tipo, Map<String, Object?> payload})>> getAccionesPendientes() async {
+    final db = await database;
+    final rows = await db.query('chatbot_acciones_pendientes', orderBy: 'id ASC', limit: 50);
+    return rows.map((row) {
+      Map<String, Object?> payload = {};
+      try {
+        final decoded = jsonDecode((row['payload'] ?? '{}').toString());
+        if (decoded is Map) payload = Map<String, Object?>.from(decoded);
+      } catch (_) {}
+      return (
+        id: ((row['id'] as num?) ?? 0).toInt(),
+        tipo: (row['tipo'] ?? '').toString(),
+        payload: payload,
+      );
+    }).toList();
+  }
+
+  Future<int> contarAccionesPendientes() async {
+    final db = await database;
+    final r = await db.rawQuery('SELECT COUNT(*) FROM chatbot_acciones_pendientes');
+    return r.isEmpty ? 0 : ((r.first.values.first as num?)?.toInt() ?? 0);
+  }
+
+  Future<void> eliminarAccionPendiente(int id) async {
+    final db = await database;
+    await db.delete('chatbot_acciones_pendientes', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // Conocimientos propios del ejecutivo (RF-25): privados, se sincronizan con perfil_ia.
+
+  Future<List<ConocimientoPropio>> getMisConocimientos() async {
+    final db = await database;
+    final rows = await db.query('mis_conocimientos', orderBy: 'updated_at DESC');
+    return rows.map(ConocimientoPropio.fromMap).toList();
+  }
+
+  Future<void> guardarMiConocimiento(ConocimientoPropio item) async {
+    final db = await database;
+    await db.insert(
+      'mis_conocimientos',
+      item.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> eliminarMiConocimiento(String id) async {
+    final db = await database;
+    await db.delete('mis_conocimientos', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> reemplazarMisConocimientos(List<ConocimientoPropio> items) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('mis_conocimientos');
+      for (final item in items) {
+        await txn.insert('mis_conocimientos', item.toMap());
+      }
+    });
+  }
+
+  // -------------------- A4 AGENTE DE IA --------------------
+
+  // Proveedores de IA (sin claves: solo modelo, prioridad y activación).
+
+  Future<List<ProveedorIAConfig>> getProveedoresIA() async {
+    final db = await database;
+    final rows = await db.query('ia_proveedores', orderBy: 'prioridad ASC');
+    return rows.map(ProveedorIAConfig.fromMap).toList();
+  }
+
+  Future<void> guardarProveedorIA(ProveedorIAConfig config) async {
+    final db = await database;
+    await db.insert(
+      'ia_proveedores',
+      config.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // Caché local de la bandeja de acciones (la fuente de verdad es la API).
+
+  Future<void> reemplazarAccionesCache(List<AccionAgenteItem> items) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('acciones_agente_cache');
+      for (final item in items) {
+        await txn.insert('acciones_agente_cache', item.toMap());
+      }
+    });
+  }
+
+  Future<List<AccionAgenteItem>> getAccionesCache() async {
+    final db = await database;
+    final rows = await db.query('acciones_agente_cache', orderBy: 'creado_en DESC');
+    return rows.map(AccionAgenteItem.fromMap).toList();
+  }
+
+  // Planes y tareas del agente (espejo local de perfil_ia plan/tarea, RF-33).
+
+  Future<List<PlanOTarea>> getPlanesYTareas() async {
+    final db = await database;
+    final rows = await db.query('agente_planes', orderBy: 'updated_at DESC');
+    return rows.map(PlanOTarea.fromMap).toList();
+  }
+
+  Future<void> guardarPlanOTarea(PlanOTarea item) async {
+    final db = await database;
+    await db.insert(
+      'agente_planes',
+      item.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> eliminarPlanOTarea(String id) async {
+    final db = await database;
+    await db.delete('agente_planes', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> reemplazarPlanesYTareas(List<PlanOTarea> items) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('agente_planes');
+      for (final item in items) {
+        await txn.insert('agente_planes', item.toMap());
+      }
+    });
+  }
+
+  // -------------------- A5: soporte del motor de reglas en Dart (escritorio) ----------
+
+  Future<List<RuleItem>> getReglasActivas() async {
+    final db = await database;
+    final rows = await db.query(
+      'rules',
+      where: 'is_active = 1',
+      orderBy: 'priority DESC, id ASC',
+    );
+    return rows.map(RuleItem.fromMap).toList();
+  }
+
+  Future<Map<String, Object?>?> getChatSessionRaw(String chatKey) async {
+    final db = await database;
+    final rows = await db.query('chat_sessions', where: 'chat_key = ?', whereArgs: [chatKey], limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<int?> getLastRuleReplyTimeMs(String chatKey, int ruleId) async {
+    final db = await database;
+    final rows = await db.query(
+      'reply_logs',
+      columns: ['created_at'],
+      where: "chat_key = ? AND rule_id = ? AND status IN ('replied', 'simulated')",
+      whereArgs: [chatKey, ruleId],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ((rows.first['created_at'] as num?) ?? 0).toInt();
+  }
+
+  Future<int> countRepliesSinceMs(String chatKey, int sinceMs) async {
+    final db = await database;
+    final r = await db.rawQuery(
+      "SELECT COUNT(*) FROM reply_logs WHERE chat_key = ? AND status IN ('replied', 'simulated') AND created_at >= ?",
+      [chatKey, sinceMs],
+    );
+    return r.isEmpty ? 0 : ((r.first.values.first as num?)?.toInt() ?? 0);
+  }
+
+  /// Persiste el estado del chat tras una respuesta simulada en escritorio.
+  Future<void> guardarSesionSimulada({
+    required String chatKey,
+    required String packageName,
+    required String chatName,
+    required bool isGroup,
+    String? currentState,
+    int? stateExpiresAt,
+    int? pausedUntil,
+    String? pauseReason,
+    required int lastBotReplyAt,
+    required String lastMessageHash,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'chat_sessions',
+      {
+        'chat_key': chatKey,
+        'package_name': packageName,
+        'chat_name': chatName,
+        'is_group': isGroup ? 1 : 0,
+        'current_state': currentState,
+        'state_expires_at': stateExpiresAt,
+        'paused_until': pausedUntil,
+        'pause_reason': pauseReason,
+        'last_bot_reply_at': lastBotReplyAt,
+        'last_message_hash': lastMessageHash,
+        'last_message_at': lastBotReplyAt,
+        'updated_at': lastBotReplyAt,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> insertarLogSimulado({
+    required String packageName,
+    required String chatKey,
+    required String chatName,
+    required String senderName,
+    required bool isGroup,
+    required String incomingText,
+    int? ruleId,
+    String? ruleName,
+    String? replyText,
+    String? matchType,
+    double? matchScore,
+    required String status,
+    required int nowMs,
+  }) async {
+    final db = await database;
+    await db.insert('reply_logs', {
+      'package_name': packageName,
+      'chat_key': chatKey,
+      'chat_name': chatName,
+      'sender_name': senderName,
+      'is_group': isGroup ? 1 : 0,
+      'incoming_text': incomingText,
+      'rule_id': ruleId,
+      'rule_name': ruleName,
+      'reply_text': replyText,
+      'match_type': matchType,
+      'match_score': matchScore,
+      'status': status,
+      'created_at': nowMs,
+    });
+  }
+
+  // -------------------- v5: copias locales para trabajar sin conexión (docs/04) ----
+
+  /// Guarda el detalle completo del plano (se escribe cada vez que el plano se carga
+  /// con éxito desde la API) para poder mostrarlo sin conexión (RNF-06: solo lectura).
+  Future<void> guardarStandsDetalle(List<StandDetalle> stands) async {
+    final db = await database;
+    final ahora = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.delete('sync_stands');
+      for (final s in stands) {
+        await txn.insert('sync_stands', {
+          'id': s.id,
+          'codigo': s.codigo,
+          'numero': s.numero,
+          'sector': s.sector,
+          'area_m2': s.areaM2,
+          'precio_base': s.precioBase,
+          'estado': s.estado,
+          'habilitado': s.habilitado ? 1 : 0,
+          'actualizado_en': ahora,
+        });
+      }
+    });
+  }
+
+  Future<List<StandDetalle>> getStandsDetalle() async {
+    final db = await database;
+    final rows = await db.query('sync_stands', orderBy: 'numero ASC');
+    return rows
+        .map((r) => StandDetalle(
+              id: (r['id'] ?? '').toString(),
+              codigo: (r['codigo'] ?? '').toString(),
+              sector: (r['sector'] ?? 'General').toString(),
+              estado: (r['estado'] ?? 'disponible').toString(),
+              areaM2: (r['area_m2'] ?? '').toString(),
+              precioBase: (r['precio_base'] ?? '').toString(),
+              habilitado: ((r['habilitado'] as num?) ?? 1) == 1,
+              numero: (r['numero'] as num?)?.toInt(),
+            ))
+        .toList();
+  }
+
+  /// Copia local de las plantillas publicadas (RF-21, docs/04).
+  Future<void> guardarPlantillasPublicadas(List<PlantillaItem> plantillas) async {
+    final db = await database;
+    final ahora = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.delete('sync_plantillas');
+      for (final p in plantillas) {
+        final publicada = p.versionPublicada;
+        await txn.insert('sync_plantillas', {
+          'id': p.id,
+          'codigo': publicada?.id ?? '',
+          'nombre': p.nombre,
+          'tipo': p.tipo,
+          'version_publicada': publicada?.id,
+          'actualizado_en': ahora,
+        });
+      }
+    });
+  }
+
+  Future<List<PlantillaItem>> getPlantillasPublicadas() async {
+    final db = await database;
+    final rows = await db.query('sync_plantillas', orderBy: 'nombre ASC');
+    return rows
+        .map((r) => PlantillaItem(
+              id: (r['id'] ?? '').toString(),
+              nombre: (r['nombre'] ?? '').toString(),
+              tipo: (r['tipo'] ?? '').toString(),
+              versiones: r['version_publicada'] == null
+                  ? const []
+                  : [
+                      PlantillaVersion(
+                        id: (r['version_publicada'] ?? '').toString(),
+                        numero: 1,
+                        estado: 'publicada',
+                      ),
+                    ],
+            ))
+        .toList();
+  }
+
+  /// Copia local de los documentos generados de una empresa (docs/04).
+  Future<void> guardarDocumentosEmpresa(String empresaId, List<DocumentoGenerado> docs) async {
+    final db = await database;
+    final ahora = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.delete('sync_documentos', where: 'empresa_id = ?', whereArgs: [empresaId]);
+      for (final d in docs) {
+        await txn.insert('sync_documentos', {
+          'id': d.id,
+          'empresa_id': empresaId,
+          'tipo': d.operacionId ?? '',
+          'creado_en': d.creadoEn,
+          'actualizado_en': ahora,
+        });
+      }
+    });
+  }
+
+  Future<List<DocumentoGenerado>> getDocumentosEmpresa(String empresaId) async {
+    final db = await database;
+    final rows = await db.query(
+      'sync_documentos',
+      where: 'empresa_id = ?',
+      whereArgs: [empresaId],
+      orderBy: 'creado_en DESC',
+    );
+    return rows
+        .map((r) => DocumentoGenerado(
+              id: (r['id'] ?? '').toString(),
+              empresaId: (r['empresa_id'] ?? '').toString(),
+              creadoEn: (r['creado_en'] ?? '').toString(),
+              operacionId: (r['tipo'] ?? '').toString().isEmpty ? null : r['tipo'].toString(),
+            ))
+        .toList();
   }
 }

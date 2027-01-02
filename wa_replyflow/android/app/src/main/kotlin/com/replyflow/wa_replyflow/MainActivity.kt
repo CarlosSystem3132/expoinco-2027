@@ -107,9 +107,10 @@ class MainActivity : FlutterActivity() {
                         val isGroup = call.argument<Boolean>("isGroup") ?: false
                         val persistState = call.argument<Boolean>("persistState") ?: true
                         val bypassTiming = call.argument<Boolean>("bypassTiming") ?: true
+                        val esArchivo = call.argument<Boolean>("esArchivo") ?: false
                         val timestampMs = call.argument<Long>("timestampMs") ?: System.currentTimeMillis()
                         result.success(
-                            runSimulation(pkg, chatName, senderName, text, isGroup, persistState, bypassTiming, timestampMs),
+                            runSimulation(pkg, chatName, senderName, text, isGroup, persistState, bypassTiming, esArchivo, timestampMs),
                         )
                     }
 
@@ -150,6 +151,73 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "guardarSecreto" -> {
+                        val nombre = call.argument<String>("nombre")
+                        val valor = call.argument<String>("valor")
+                        if (nombre.isNullOrBlank() || valor == null) {
+                            result.success(false)
+                        } else {
+                            result.success(AlmacenSeguro.guardar(applicationContext, nombre, valor))
+                        }
+                    }
+
+                    "leerSecreto" -> {
+                        val nombre = call.argument<String>("nombre")
+                        if (nombre.isNullOrBlank()) {
+                            result.success(null)
+                        } else {
+                            result.success(AlmacenSeguro.leer(applicationContext, nombre))
+                        }
+                    }
+
+                    "borrarSecreto" -> {
+                        val nombre = call.argument<String>("nombre")
+                        if (nombre.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            result.success(AlmacenSeguro.borrar(applicationContext, nombre))
+                        }
+                    }
+
+                    "abrirUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            val ok = runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                startActivity(intent)
+                                true
+                            }.getOrDefault(false)
+                            result.success(ok)
+                        }
+                    }
+
+                    "elegirArchivo" -> {
+                        val ok = SelectorArchivos.abrir(this)
+                        result.success(ok)
+                    }
+
+                    "resultadoArchivo" -> {
+                        val r = SelectorArchivos.ultimoResultado
+                        SelectorArchivos.ultimoResultado = null
+                        result.success(r)
+                    }
+
+                    "mostrarAviso" -> {
+                        val titulo = call.argument<String>("titulo") ?: "EXPOINCO"
+                        val detalle = call.argument<String>("detalle") ?: ""
+                        HandoffNotifier.showAviso(
+                            context = applicationContext,
+                            titulo = titulo,
+                            detalle = detalle,
+                            chatKey = "agente|avisos|false",
+                        )
+                        result.success(true)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -172,6 +240,15 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == SelectorArchivos.CODIGO_PETICION) {
+            if (resultCode == Activity.RESULT_OK) {
+                SelectorArchivos.procesarResultado(applicationContext, data)
+            } else {
+                SelectorArchivos.enCurso = false
+            }
+            return
+        }
 
         if (requestCode == REQ_EXPORT_JSON) {
             val res = pendingExportResult
@@ -253,6 +330,7 @@ class MainActivity : FlutterActivity() {
         isGroup: Boolean,
         persistState: Boolean,
         bypassTiming: Boolean,
+        esArchivo: Boolean,
         nowMs: Long,
     ): Map<String, Any?> {
         val db = ReplyFlowDatabase.getInstance(applicationContext)
@@ -271,8 +349,124 @@ class MainActivity : FlutterActivity() {
             timestampMs = nowMs,
         )
 
-        val session = db.getChatSession(incoming.chatKey)
+        var session = db.getChatSession(incoming.chatKey)
         val repliesLastHour = db.countRepliesSince(incoming.chatKey, nowMs - 3_600_000L)
+        val msgHash = TextNormalizer.fingerprint(incoming.chatKey, incoming.text)
+
+        // ---- 1. Guardas (docs/08 orden 1) ----
+        val guard = engine.evaluate(
+            message = incoming,
+            settings = settings,
+            rules = emptyList(),
+            filters = filters,
+            schedules = schedules,
+            session = session,
+            repliesInLastHour = repliesLastHour,
+            lastRuleReplyTimeProvider = { null },
+            nowMs = nowMs,
+            bypassTimingGuards = bypassTiming,
+        )
+        if (guard.resetState && persistState) {
+            db.clearChatState(incoming.chatKey, nowMs)
+            session = db.getChatSession(incoming.chatKey)
+        }
+        if (!guard.shouldReply && guard.status != LogStatus.IGNORED_NO_MATCH) {
+            return mapOf(
+                "shouldReply" to false,
+                "status" to guard.status,
+                "reason" to guard.reason,
+                "ruleId" to null,
+                "ruleName" to null,
+                "matchType" to null,
+                "matchScore" to null,
+                "delayMs" to 0,
+                "bubbles" to emptyList<String>(),
+                "nextState" to session?.currentState,
+                "pauseChatSec" to 0,
+                "notifyHuman" to false,
+                "inBusinessHours" to engine.isInBusinessHours(nowMs, schedules),
+                "origen" to "guarda",
+                "intencion" to null,
+            )
+        }
+
+        // ---- 2. Motor de flujo EXPOINCO en modo simulación (sin red ni avisos reales) ----
+        val flowSettings = FlowSettings(
+            flowEnabled = db.getSettingValue("chatbot_flow_enabled")?.trim()?.lowercase() != "false",
+            fixedFallbackEnabled = db.getSettingValue("fixed_fallback_enabled")?.trim()?.lowercase() != "false",
+            fixedFallbackText = db.getSettingValue("fixed_fallback_text")?.takeIf { it.isNotBlank() }
+                ?: FlowSettings.TEXTO_FIJO_POR_DEFECTO,
+        )
+        val flowEngine = ChatbotFlowEngine(ChatbotApiHttp(db), ChatbotDatosLocales(db))
+        val flow = flowEngine.evaluate(
+            message = incoming,
+            esArchivo = esArchivo,
+            session = session,
+            ajustes = flowSettings,
+            nowMs = nowMs,
+            dryRun = true,
+        )
+        if (flow.handled) {
+            var newState: String? = session?.currentState
+            if (persistState) {
+                db.updateSessionAfterReply(
+                    message = incoming,
+                    messageHash = msgHash,
+                    nextState = flow.nextState,
+                    stateTtlSec = flow.stateTtlSec,
+                    pauseChatSec = flow.pauseChatSec,
+                    pauseReason = flow.pauseReason?.let { "Simulación: $it" },
+                    nowMs = nowMs,
+                )
+                newState = db.getChatSession(incoming.chatKey)?.currentState
+                db.insertLog(
+                    message = incoming,
+                    status = LogStatus.SIMULATED,
+                    ruleName = "ChatBot EXPOINCO · ${flow.intent}",
+                    replyText = flow.bubbles.joinToString("\n\n"),
+                    matchType = "flow",
+                    nowMs = nowMs,
+                )
+            }
+            return mapOf(
+                "shouldReply" to flow.bubbles.isNotEmpty(),
+                "status" to LogStatus.SIMULATED,
+                "reason" to "Flujo EXPOINCO: ${flow.intent}",
+                "ruleId" to null,
+                "ruleName" to "ChatBot EXPOINCO · ${flow.intent}",
+                "matchType" to "flow",
+                "matchScore" to null,
+                "delayMs" to settings.delayMinMs,
+                "bubbles" to flow.bubbles,
+                "nextState" to newState,
+                "pauseChatSec" to flow.pauseChatSec,
+                "notifyHuman" to flow.notifyHuman,
+                "inBusinessHours" to engine.isInBusinessHours(nowMs, schedules),
+                "origen" to "flujo",
+                "intencion" to flow.intent,
+            )
+        }
+
+        // ---- 3. Reglas del ejecutivo ----
+        if (esArchivo) {
+            return mapOf(
+                "shouldReply" to false,
+                "status" to LogStatus.IGNORED_NO_MATCH,
+                "reason" to "Los archivos solo los atiende el flujo EXPOINCO, que está desactivado",
+                "ruleId" to null,
+                "ruleName" to null,
+                "matchType" to null,
+                "matchScore" to null,
+                "delayMs" to 0,
+                "bubbles" to emptyList<String>(),
+                "nextState" to session?.currentState,
+                "pauseChatSec" to 0,
+                "notifyHuman" to false,
+                "inBusinessHours" to engine.isInBusinessHours(nowMs, schedules),
+                "origen" to "ninguno",
+                "intencion" to null,
+            )
+        }
 
         val decision = engine.evaluate(
             message = incoming,
@@ -335,6 +529,8 @@ class MainActivity : FlutterActivity() {
             "pauseChatSec" to (first?.pauseChatSec ?: 0),
             "notifyHuman" to (first?.notifyHuman ?: false),
             "inBusinessHours" to engine.isInBusinessHours(nowMs, schedules),
+            "origen" to if (decision.shouldReply) "regla" else "ninguno",
+            "intencion" to null,
         )
     }
 }

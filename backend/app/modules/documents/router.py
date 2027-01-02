@@ -34,6 +34,28 @@ async def previsualizar_documento(
     return Response(content=pdf, media_type="application/pdf")
 
 
+@router.post(
+    "/operaciones/{operacion_id}/documento-negociacion",
+    response_model=schemas.RespuestaDocumento,
+    status_code=201,
+)
+async def generar_documento_negociacion(
+    operacion_id: uuid.UUID,
+    db: DBSesion,
+    usuario: AdminOEjecutivo,
+    evento: EventoActivo,
+):
+    """Documento con el detalle de la negociación: stands, montos, cuotas y fechas.
+
+    Petición del propietario: se genera desde la ficha de la operación y queda
+    registrado como los demás documentos, listo para compartir o enviar por correo.
+    """
+    documento, _ = await service.generar_documento_negociacion(
+        db, operacion_id=operacion_id, actor=usuario, evento=evento
+    )
+    return schemas.RespuestaDocumento.model_validate(documento)
+
+
 @router.get("/documentos/{documento_id}/archivo")
 async def descargar_documento(documento_id: uuid.UUID, db: DBSesion, usuario: AdminOEjecutivo):
     nombre, contenido = await service.descargar_documento(
@@ -79,6 +101,39 @@ async def crear_enlace(
 
 @router.get("/public/enlaces/{token}", tags=["publico"])
 async def resolver_enlace_publico(token: str, db: DBSesion):
-    """Ruta pública del sitio: resuelve el enlace temporal o informa que venció (docs/06)."""
+    """Ruta pública del sitio: resuelve el enlace temporal o informa que venció (docs/06).
+
+    Si el enlace apunta a un documento emitido (`documento:<id>`), entrega el PDF
+    directamente: es lo que la web ofrece como «Descargar constancia» (docs/05 §1.7,
+    RF-14) y lo que el ChatBot comparte por WhatsApp (RF-52, RF-56). El enlace ya
+    vencido responde 410 (service.resolver_enlace).
+    """
     enlace = await service.resolver_enlace(db, token=token)
+    recurso = enlace.recurso or ""
+    if recurso.startswith("documento:"):
+        import uuid as _uuid
+
+        from fastapi.responses import Response
+
+        from app.core.almacenamiento import leer_archivo
+        from app.models.documentos import Archivo, Documento
+
+        try:
+            documento_id = _uuid.UUID(recurso.split(":", 1)[1])
+        except ValueError:
+            documento_id = None
+        if documento_id is not None:
+            documento = await db.get(Documento, documento_id)
+            if documento is not None and documento.archivo_id is not None:
+                archivo = await db.get(Archivo, documento.archivo_id)
+                if archivo is not None:
+                    contenido = await leer_archivo(archivo)
+                    return Response(
+                        content=contenido,
+                        media_type=archivo.mime or "application/pdf",
+                        headers={
+                            "Content-Disposition":
+                                f'inline; filename="{archivo.nombre or "documento.pdf"}"',
+                        },
+                    )
     return {"tipo": enlace.tipo.value, "recurso": enlace.recurso, "vence_en": enlace.vence_en}
